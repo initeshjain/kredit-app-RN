@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Splash screen background color -->
+    <color name="splash_background">#fffdf5</color>
+    
+    <!-- App background color -->
+    <color name="app_background">#fffdf5</color>
+    
+    <!-- Text color -->
+    <color name="text_color">#000000</color>
+    
+    <!-- Header background color -->
+    <color name="header_background">#ffcd1c</color>
+    
+    <!-- Primary button background -->
+    <color name="button_primary">#ffcd1c</color>
+    
+    <!-- Secondary button background -->
+    <color name="button_secondary">#FFFFFF</color>
+</resources>
+

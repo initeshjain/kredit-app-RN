@@ -1,6 +1,12 @@
 # OSX
 #
 .DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
 
 # Xcode
 #
@@ -20,26 +26,98 @@ DerivedData
 *.hmap
 *.ipa
 *.xcuserstate
+*.xcworkspace
+!default.xcworkspace
 **/.xcode.env.local
+ios/Pods/
+ios/build/
+*.xcworkspace
+!default.xcworkspace
 
 # Android/IntelliJ
 #
 build/
 .idea
-.gradle
-local.properties
+.idea/
 *.iml
 *.hprof
 .cxx/
 *.keystore
 !debug.keystore
 .kotlin/
+.gradle/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+bin/
+gen/
+out/
+release/
+android/app/build/
+android/build/
+android/.gradle/
+android/app/release/
+android/keystores/
+android/app/debug/
+android/app/release/
 
 # node.js
 #
 node_modules/
 npm-debug.log
 yarn-error.log
+yarn.lock
+package-lock.json
+pnpm-lock.yaml
+lerna-debug.log
+.pnpm-debug.log
+
+# React Native
+#
+# Metro bundler cache
+.metro-health-check*
+.metro/
+.expo/
+.expo-shared/
+
+# Bundle artifacts
+*.jsbundle
+*.bundle
+
+# TypeScript
+#
+*.tsbuildinfo
+dist/
+*.d.ts.map
+
+# Environment variables
+#
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+.env*.local
+
+# Logs
+#
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+lerna-debug.log*
+.pnpm-debug.log*
+
+# Testing
+#
+/coverage
+.nyc_output
+*.lcov
+.jest/
 
 # fastlane
 #
@@ -53,23 +131,71 @@ yarn-error.log
 **/fastlane/screenshots
 **/fastlane/test_output
 
-# Bundle artifact
-*.jsbundle
-
 # Ruby / CocoaPods
+#
 **/Pods/
 /vendor/bundle/
-
-# Temporary files created by Metro to check the health of the file watcher
-.metro-health-check*
-
-# testing
-/coverage
+*.gem
+*.bundle
+Gemfile.lock
 
 # Yarn
+#
 .yarn/*
 !.yarn/patches
 !.yarn/plugins
 !.yarn/releases
 !.yarn/sdks
 !.yarn/versions
+.yarn/cache
+.yarn/unplugged
+.yarn/build-state.yml
+.yarn/install-state.gz
+.pnp.*
+
+# Temporary files
+#
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+.tmp/
+.temp/
+
+# Editor directories and files
+#
+.vscode/
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+*.code-workspace
+
+# Misc
+#
+*.pem
+*.p12
+*.key
+*.cert
+*.crt
+*.cer
+*.der
+*.jks
+*.keystore
+!debug.keystore
+*.ap_
+*.aab
+*.apk
+*.ipa
+*.dSYM.zip
+*.dSYM
+*.zip
+*.tar.gz
+*.rar
+*.7z
