@@ -15,9 +15,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "13B07F861A680F5B00A75B9A"
-               BuildableName = "OkCreditApp.app"
-               BlueprintName = "OkCreditApp"
-               ReferencedContainer = "container:OkCreditApp.xcodeproj">
+               BuildableName = "KreditApp.app"
+               BlueprintName = "KreditApp"
+               ReferencedContainer = "container:KreditApp.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -33,9 +33,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "00E356ED1AD99517003FC87E"
-               BuildableName = "OkCreditAppTests.xctest"
-               BlueprintName = "OkCreditAppTests"
-               ReferencedContainer = "container:OkCreditApp.xcodeproj">
+               BuildableName = "kreditAppTests.xctest"
+               BlueprintName = "kreditAppTests"
+               ReferencedContainer = "container:KreditApp.xcodeproj">
             </BuildableReference>
          </TestableReference>
       </Testables>
@@ -55,9 +55,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "13B07F861A680F5B00A75B9A"
-            BuildableName = "OkCreditApp.app"
-            BlueprintName = "OkCreditApp"
-            ReferencedContainer = "container:OkCreditApp.xcodeproj">
+            BuildableName = "KreditApp.app"
+            BlueprintName = "KreditApp"
+            ReferencedContainer = "container:KreditApp.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </LaunchAction>
@@ -72,9 +72,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "13B07F861A680F5B00A75B9A"
-            BuildableName = "OkCreditApp.app"
-            BlueprintName = "OkCreditApp"
-            ReferencedContainer = "container:OkCreditApp.xcodeproj">
+            BuildableName = "KreditApp.app"
+            BlueprintName = "KreditApp"
+            ReferencedContainer = "container:KreditApp.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>

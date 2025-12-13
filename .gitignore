@@ -47,7 +47,7 @@ build/
 .kotlin/
 .gradle/
 local.properties
-*.apk
+# *.apk
 *.aab
 *.ap_
 *.dex
@@ -191,7 +191,7 @@ Gemfile.lock
 !debug.keystore
 *.ap_
 *.aab
-*.apk
+# *.apk
 *.ipa
 *.dSYM.zip
 *.dSYM

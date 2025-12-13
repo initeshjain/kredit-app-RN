@@ -43,7 +43,7 @@
 -keep class com.facebook.jni.** { *; }
 
 # Keep application class
--keep class com.okcreditapp.** { *; }
+-keep class com.kreditapp.** { *; }
 
 # Keep React Native bridge
 -keepclassmembers class * {

@@ -1,4 +1,4 @@
-package com.okcreditapp
+package com.kreditapp
 
 import android.os.Bundle
 import com.facebook.react.ReactActivity

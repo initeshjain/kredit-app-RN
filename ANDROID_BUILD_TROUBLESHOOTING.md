@@ -9,7 +9,7 @@ When building the Android app, you may encounter CMake errors like:
 ```
 CMake Error at Android-autolinking.cmake:10 (add_subdirectory):
   add_subdirectory given source
-  "F:/PROJECTS/okCredit/OkCreditApp/node_modules/react-native-contacts/android/build/generated/source/codegen/jni/"
+  "F:/PROJECTS/okCredit/KreditApp/node_modules/react-native-contacts/android/build/generated/source/codegen/jni/"
   which is not an existing directory.
 ```
 
@@ -116,3 +116,17 @@ However, this may not always work if some modules have dependencies, so generati
 - These artifacts are cached, so subsequent builds are faster
 - The codegen directories are in `node_modules/<package>/android/build/generated/source/codegen/jni/`
 
+---
+
+### Nested cmd of all above cmds
+```bash
+cd android \
+&& rm -rf app/.cxx app/build \
+&& ./gradlew clean --no-daemon \
+&& ./gradlew :react-native-async-storage_async-storage:generateCodegenArtifactsFromSchema --no-daemon \
+&& ./gradlew :react-native-contacts:generateCodegenArtifactsFromSchema --no-daemon \
+&& ./gradlew :react-native-gesture-handler:generateCodegenArtifactsFromSchema --no-daemon \
+&& ./gradlew :react-native-permissions:generateCodegenArtifactsFromSchema --no-daemon \
+&& ./gradlew assembleDebug --no-daemon
+
+```

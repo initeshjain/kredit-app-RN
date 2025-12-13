@@ -24,7 +24,6 @@ const ContactListScreen: FC<ContactListScreenProps> = ({ navigation }) => {
   const [filteredContacts, setFilteredContacts] = useState<IContact[]>([]);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
-  const [pinging, setPinging] = useState<boolean>(false);
 
   useEffect(() => {
     loadContacts();
@@ -49,7 +48,7 @@ const ContactListScreen: FC<ContactListScreenProps> = ({ navigation }) => {
   };
 
   const handleContactPress = (contact: IContact): void => {
-    navigation.navigate('Chat', { 
+    navigation.navigate('Chat', {
       contactName: contact.name,
       contactPhone: contact.phoneNumber
     });
@@ -62,18 +61,6 @@ const ContactListScreen: FC<ContactListScreenProps> = ({ navigation }) => {
     });
     return unsubscribe;
   }, [navigation]);
-
-  const handlePing = async (): Promise<void> => {
-    setPinging(true);
-    try {
-      await pingServer();
-      Alert.alert('Success', 'Server is reachable!');
-    } catch (error) {
-      Alert.alert('Error', 'Failed to reach server');
-    } finally {
-      setPinging(false);
-    }
-  };
 
   const renderContact: ListRenderItem<IContact> = ({ item }) => (
     <TouchableOpacity
@@ -95,7 +82,7 @@ const ContactListScreen: FC<ContactListScreenProps> = ({ navigation }) => {
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#25D366" />
+        <ActivityIndicator size="large" color="#000000" />
         <Text style={styles.loadingText}>Loading contacts...</Text>
       </View>
     );
@@ -111,19 +98,8 @@ const ContactListScreen: FC<ContactListScreenProps> = ({ navigation }) => {
           value={searchQuery}
           onChangeText={handleSearch}
         />
-        <TouchableOpacity
-          style={styles.pingButton}
-          onPress={handlePing}
-          disabled={pinging}
-        >
-          {pinging ? (
-            <ActivityIndicator size="small" color="#000000" />
-          ) : (
-            <Text style={styles.pingButtonText}>Ping</Text>
-          )}
-        </TouchableOpacity>
       </View>
-      
+
       <FlatList
         data={filteredContacts}
         keyExtractor={(item) => item.id}

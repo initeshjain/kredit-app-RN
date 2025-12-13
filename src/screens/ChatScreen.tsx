@@ -11,13 +11,12 @@ import {
   KeyboardAvoidingView,
   Platform,
   ListRenderItem,
-  ScrollView,
   Keyboard
 } from 'react-native';
-import { 
-  getTransactionsBetween, 
-  createTransaction, 
-  updateSmsStatus 
+import {
+  getTransactionsBetween,
+  createTransaction,
+  updateSmsStatus
 } from '../services/api';
 import { sendTransactionSMS } from '../services/sms';
 import { getUserPhone } from '../utils/storage';
@@ -32,7 +31,6 @@ interface ChatScreenProps {
 const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
   const { contactName, contactPhone } = route.params;
   const [currentUser, setCurrentUser] = useState<string>('');
-  
   const [transactions, setTransactions] = useState<ITransaction[]>([]);
   const [amount, setAmount] = useState<string>('');
   const [note, setNote] = useState<string>('');
@@ -41,6 +39,8 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
   const [sending, setSending] = useState<boolean>(false);
   const [keyboardHeight, setKeyboardHeight] = useState<number>(0);
   const focusedInputRef = useRef<'amount' | 'note' | null>(null);
+  const listRef = useRef<FlatList<ITransaction>>(null);
+
 
   useEffect(() => {
     navigation.setOptions({ title: contactName });
@@ -48,27 +48,23 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
   }, []);
 
   useEffect(() => {
-    // Listen to keyboard events to get actual keyboard height
-    const keyboardWillShowListener = Keyboard.addListener(
+    const show = Keyboard.addListener(
       Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
-      (e) => {
-        // Add extra buffer for text input (note field) as it has a taller keyboard
-        // Text keyboards are typically taller than numeric keyboards
-        const extraBuffer = focusedInputRef.current === 'note' ? 80 : 30;
-        setKeyboardHeight(e.endCoordinates.height + extraBuffer);
+      e => {
+        const extra = focusedInputRef.current === 'note' ? 80 : 30;
+        setKeyboardHeight(e.endCoordinates.height + extra);
       }
     );
-    const keyboardWillHideListener = Keyboard.addListener(
+    const hide = Keyboard.addListener(
       Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
       () => {
         setKeyboardHeight(0);
         focusedInputRef.current = null;
       }
     );
-
     return () => {
-      keyboardWillShowListener.remove();
-      keyboardWillHideListener.remove();
+      show.remove();
+      hide.remove();
     };
   }, []);
 
@@ -78,46 +74,73 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
     }
   }, [currentUser]);
 
-  const loadUserPhone = async (): Promise<void> => {
-    try {
-      const phone = await getUserPhone();
-      if (phone) {
-        setCurrentUser(phone);
-      } else {
-        Alert.alert('Error', 'User phone number not found');
-      }
-    } catch (error) {
-      Alert.alert('Error', 'Failed to load user phone number');
+  const loadUserPhone = async () => {
+    const phone = await getUserPhone();
+    if (!phone) {
+      Alert.alert('Error', 'User phone number not found');
+      return;
     }
+    setCurrentUser(phone);
   };
 
-  const loadTransactions = async (): Promise<void> => {
+  const loadTransactions = async () => {
     try {
       const data = await getTransactionsBetween(currentUser, contactPhone);
       setTransactions(data);
       calculateBalance(data);
-    } catch (error) {
-      Alert.alert('Error', 'Failed to load transactions');
     } finally {
       setLoading(false);
     }
   };
 
-  const calculateBalance = (txs: ITransaction[]): void => {
+  const calculateBalance = (txs: ITransaction[]) => {
     const bal = txs.reduce((total, tx) => {
       if (tx.sender === currentUser) {
         return total + tx.amount;
-      } else {
-        return total - tx.amount;
       }
+      return total - tx.amount;
     }, 0);
     setBalance(bal);
   };
 
-  const handleSend = async (isReceive: boolean = false): Promise<void> => {
+  const buildSmsMessage = (
+    isReceive: boolean,
+    amount: number,
+    note: string,
+    balanceAfter: number
+  ): string => {
+    const lines: string[] = [];
+
+    if (isReceive) {
+      lines.push(`₹${amount} received.`);
+    } else {
+      lines.push(`₹${amount} sent.`);
+    }
+
+    if (note?.trim()) {
+      lines.push(`Note: ${note.trim()}`);
+    }
+
+    lines.push('');
+
+    const absBal = Math.abs(balanceAfter);
+
+    if (balanceAfter > 0) {
+      lines.push(`Outstanding: ₹${absBal}`);
+      lines.push(`You owe ${currentUser}`);
+    } else if (balanceAfter < 0) {
+      lines.push(`Outstanding: ₹${absBal}`);
+      lines.push(`${currentUser} owes you`);
+    } else {
+      lines.push('All dues settled.');
+    }
+
+    return lines.join('\n');
+  };
+
+  const handleSend = async (isReceive: boolean) => {
     const amountNum = parseFloat(amount);
-    
-    if (!amount || amountNum <= 0 || isNaN(amountNum)) {
+    if (!amount || isNaN(amountNum) || amountNum <= 0) {
       Alert.alert('Error', 'Please enter a valid amount');
       return;
     }
@@ -125,35 +148,48 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
     setSending(true);
 
     try {
-      const newTransaction = {
+      const tx = {
         sender: isReceive ? contactPhone : currentUser,
         receiver: isReceive ? currentUser : contactPhone,
         amount: amountNum,
         date: new Date(),
-        note: note || 'No note'
+        note: note || ''
       };
 
-      const savedTx = await createTransaction(newTransaction);
+      const savedTx = await createTransaction(tx);
+      const updated = await getTransactionsBetween(currentUser, contactPhone);
 
-      // Try to send SMS only when sending (not receiving)
-      if (!isReceive) {
-        try {
-          await sendTransactionSMS(contactPhone, amountNum, note, currentUser);
-          await updateSmsStatus(savedTx._id, {
-            sent: true,
-            sentAt: new Date()
-          });
-        } catch (smsError) {
-          console.error('SMS failed:', smsError);
-          // Don't fail the transaction if SMS fails
+      setTransactions(updated);
+      calculateBalance(updated);
+
+      const newBalance = updated.reduce((total, t) => {
+        if (t.sender === currentUser) {
+          return total + t.amount;
         }
-      }
+        return total - t.amount;
+      }, 0);
 
-      await loadTransactions();
+      const smsText = buildSmsMessage(
+        isReceive,
+        amountNum,
+        note,
+        newBalance
+      );
+
+      try {
+        await sendTransactionSMS(contactPhone, smsText);
+        await updateSmsStatus(savedTx._id, {
+          sent: true,
+          sentAt: new Date()
+        });
+      } catch { }
+
       setAmount('');
       setNote('');
-      Alert.alert('Success', `Transaction ${isReceive ? 'received' : 'sent'} successfully`);
-    } catch (error) {
+      setTimeout(() => {
+        listRef.current?.scrollToEnd({ animated: true });
+      }, 100);
+    } catch {
       Alert.alert('Error', 'Failed to create transaction');
     } finally {
       setSending(false);
@@ -162,7 +198,7 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
 
   const renderTransaction: ListRenderItem<ITransaction> = ({ item }) => {
     const iSent = item.sender === currentUser;
-    
+
     return (
       <View style={iSent ? styles.rightBubble : styles.leftBubble}>
         <Text style={iSent ? styles.sentAmount : styles.receivedAmount}>
@@ -179,13 +215,13 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#25D366" />
+        <ActivityIndicator size="large" color="#000000" />
       </View>
     );
   }
 
   return (
-    <KeyboardAvoidingView 
+    <KeyboardAvoidingView
       style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
@@ -196,7 +232,7 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
           styles.balance,
           { color: balance > 0 ? 'green' : balance < 0 ? 'red' : 'gray' }
         ]}>
-          Balance: ₹{Math.abs(balance)} 
+          Balance: ₹{Math.abs(balance)}
           {balance > 0 && ' (They owe you)'}
           {balance < 0 && ' (You owe them)'}
           {balance === 0 && ' (Settled)'}
@@ -204,6 +240,7 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
       </View>
 
       <FlatList
+        ref={listRef}
         data={transactions}
         keyExtractor={(item) => item._id}
         renderItem={renderTransaction}
@@ -237,12 +274,12 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
           />
           <TextInput
             style={styles.noteInput}
-            placeholder="Note (optional)"
+            placeholder="Note"
             placeholderTextColor="#999999"
             value={note}
             onChangeText={setNote}
             editable={!sending}
-            multiline={false}
+            multiline={true}
             onFocus={() => {
               focusedInputRef.current = 'note';
             }}
@@ -252,11 +289,11 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
           />
         </View>
         <View style={styles.buttonRow}>
-          <TouchableOpacity 
+          <TouchableOpacity
             style={[
-              styles.receiveButton, 
+              styles.receiveButton,
               sending && styles.buttonDisabled
-            ]} 
+            ]}
             onPress={() => handleSend(true)}
             disabled={sending}
           >
@@ -268,11 +305,11 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
               </Text>
             )}
           </TouchableOpacity>
-          <TouchableOpacity 
+          <TouchableOpacity
             style={[
-              styles.sendButton, 
+              styles.sendButton,
               sending && styles.buttonDisabled
-            ]} 
+            ]}
             onPress={() => handleSend(false)}
             disabled={sending}
           >
@@ -328,7 +365,7 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-end',
     backgroundColor: '#FFFFFF',
     padding: 12,
-    borderRadius: 10,
+    borderRadius: 8,
     marginVertical: 5,
     maxWidth: '75%',
     shadowColor: '#000',
@@ -341,7 +378,7 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     backgroundColor: '#FFFFFF',
     padding: 12,
-    borderRadius: 10,
+    borderRadius: 8,
     marginVertical: 5,
     maxWidth: '75%',
     shadowColor: '#000',
@@ -397,7 +434,7 @@ const styles = StyleSheet.create({
     flex: 1,
     borderWidth: 1,
     borderColor: '#ddd',
-    borderRadius: 20,
+    borderRadius: 8,
     paddingHorizontal: 15,
     paddingVertical: 12,
     marginRight: 5,
@@ -410,7 +447,7 @@ const styles = StyleSheet.create({
     flex: 2,
     borderWidth: 1,
     borderColor: '#ddd',
-    borderRadius: 20,
+    borderRadius: 8,
     paddingHorizontal: 15,
     paddingVertical: 12,
     marginRight: 5,
@@ -429,7 +466,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     justifyContent: 'center',
     alignItems: 'center',
-    borderRadius: 20,
+    borderRadius: 8,
     minHeight: 44
   },
   receiveButton: {
@@ -438,7 +475,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     justifyContent: 'center',
     alignItems: 'center',
-    borderRadius: 20,
+    borderRadius: 8,
     minHeight: 44
   },
   buttonDisabled: {

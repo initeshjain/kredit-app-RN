@@ -94,7 +94,7 @@ const App: React.FC = () => {
         <Stack.Screen 
           name="Contacts" 
           component={ContactListScreen}
-          options={{ title: 'Kredit - Contacts' }}
+          options={{ title: 'Search Contacts' }}
         />
         <Stack.Screen 
           name="Chat" 
