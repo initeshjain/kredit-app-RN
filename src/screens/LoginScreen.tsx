@@ -10,14 +10,15 @@ import {
   Platform,
   ScrollView
 } from 'react-native';
-import { setUserPhone } from '../utils/storage';
+import { requestOTP } from '../services/auth';
 
-interface PhoneNumberScreenProps {
-  onPhoneSet: (phone: string) => void;
+interface LoginScreenProps {
+  onOTPSent: (phone: string, email: string) => void;
 }
 
-const PhoneNumberScreen: FC<PhoneNumberScreenProps> = ({ onPhoneSet }) => {
+const LoginScreen: FC<LoginScreenProps> = ({ onOTPSent }) => {
   const [phone, setPhone] = useState<string>('');
+  const [email, setEmail] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
 
   const validatePhone = (phoneNumber: string): boolean => {
@@ -26,11 +27,22 @@ const PhoneNumberScreen: FC<PhoneNumberScreenProps> = ({ onPhoneSet }) => {
     return phoneRegex.test(phoneNumber);
   };
 
+  const validateEmail = (emailAddress: string): boolean => {
+    const emailRegex = /^\S+@\S+\.\S+$/;
+    return emailRegex.test(emailAddress);
+  };
+
   const handleSubmit = async (): Promise<void> => {
     const trimmedPhone = phone.trim();
+    const trimmedEmail = email.trim().toLowerCase();
     
     if (!trimmedPhone) {
       Alert.alert('Error', 'Please enter your mobile number');
+      return;
+    }
+
+    if (!trimmedEmail) {
+      Alert.alert('Error', 'Please enter your email address');
       return;
     }
 
@@ -42,14 +54,19 @@ const PhoneNumberScreen: FC<PhoneNumberScreenProps> = ({ onPhoneSet }) => {
       return;
     }
 
-    setLoading(true);
-    const success = await setUserPhone(trimmedPhone);
-    setLoading(false);
+    if (!validateEmail(trimmedEmail)) {
+      Alert.alert('Invalid Format', 'Please enter a valid email address');
+      return;
+    }
 
-    if (success) {
-      onPhoneSet(trimmedPhone);
-    } else {
-      Alert.alert('Error', 'Failed to save phone number. Please try again.');
+    setLoading(true);
+    try {
+      await requestOTP(trimmedPhone, trimmedEmail);
+      onOTPSent(trimmedPhone, trimmedEmail);
+    } catch (error: any) {
+      Alert.alert('Error', error.response?.data?.error || 'Failed to send OTP. Please try again.');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -66,10 +83,11 @@ const PhoneNumberScreen: FC<PhoneNumberScreenProps> = ({ onPhoneSet }) => {
         <View style={styles.content}>
           <Text style={styles.title}>Welcome to Kredit</Text>
           <Text style={styles.subtitle}>
-            Please enter your mobile number to get started
+            Please enter your mobile number and email to get started
           </Text>
 
           <View style={styles.inputContainer}>
+            <Text style={styles.label}>Mobile Number</Text>
             <TextInput
               style={styles.input}
               placeholder="Enter mobile number (e.g., +919876543210)"
@@ -82,18 +100,33 @@ const PhoneNumberScreen: FC<PhoneNumberScreenProps> = ({ onPhoneSet }) => {
             />
           </View>
 
+          <View style={styles.inputContainer}>
+            <Text style={styles.label}>Email Address</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Enter your email (e.g., user@example.com)"
+              placeholderTextColor="#999999"
+              value={email}
+              onChangeText={setEmail}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+              editable={!loading}
+            />
+          </View>
+
           <TouchableOpacity
             style={[styles.button, loading && styles.buttonDisabled]}
             onPress={handleSubmit}
             disabled={loading}
           >
             <Text style={styles.buttonText}>
-              {loading ? 'Saving...' : 'Continue'}
+              {loading ? 'Sending OTP...' : 'Send OTP'}
             </Text>
           </TouchableOpacity>
 
           <Text style={styles.hint}>
-            Your phone number will be used to identify your transactions
+            Made with ❤️ by Nitesh <Text style={styles.author}>@initeshjain</Text>
           </Text>
         </View>
       </ScrollView>
@@ -132,6 +165,12 @@ const styles = StyleSheet.create({
   inputContainer: {
     marginBottom: 20,
   },
+  label: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#333333',
+    marginBottom: 8,
+  },
   input: {
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
@@ -161,7 +200,11 @@ const styles = StyleSheet.create({
     color: '#999999',
     textAlign: 'center',
   },
+  author: {
+    color: '#000000',
+    fontWeight: 'bold',
+  },
 });
 
-export default PhoneNumberScreen;
+export default LoginScreen;
 

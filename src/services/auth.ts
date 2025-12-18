@@ -1,0 +1,78 @@
+import axios, { AxiosResponse } from 'axios';
+import { API_BASE_URL } from '../config';
+import { setTokens, clearTokens } from '../utils/storage';
+
+export interface ILoginResponse {
+  message: string;
+  phone: string;
+  email: string;
+}
+
+export interface IVerifyOTPResponse {
+  message: string;
+  accessToken: string;
+  refreshToken: string;
+  user: {
+    phone: string;
+    email: string;
+  };
+}
+
+export interface IRefreshTokenResponse {
+  accessToken: string;
+  refreshToken: string;
+}
+
+export const requestOTP = async (phone: string, email: string): Promise<ILoginResponse> => {
+  try {
+    const response: AxiosResponse<ILoginResponse> = await axios.post(
+      `${API_BASE_URL}/api/auth/login`,
+      { phone, email }
+    );
+    return response.data;
+  } catch (error) {
+    console.error('Error requesting OTP:', error);
+    throw error;
+  }
+};
+
+export const verifyOTP = async (phone: string, otp: string): Promise<IVerifyOTPResponse> => {
+  try {
+    const response: AxiosResponse<IVerifyOTPResponse> = await axios.post(
+      `${API_BASE_URL}/api/auth/verify-otp`,
+      { phone, otp }
+    );
+    
+    // Save tokens to storage
+    await setTokens(response.data.accessToken, response.data.refreshToken);
+    
+    return response.data;
+  } catch (error) {
+    console.error('Error verifying OTP:', error);
+    throw error;
+  }
+};
+
+export const refreshToken = async (refreshTokenValue: string): Promise<IRefreshTokenResponse> => {
+  try {
+    const response: AxiosResponse<IRefreshTokenResponse> = await axios.post(
+      `${API_BASE_URL}/api/auth/refresh-token`,
+      { refreshToken: refreshTokenValue }
+    );
+    
+    // Update tokens in storage
+    await setTokens(response.data.accessToken, response.data.refreshToken);
+    
+    return response.data;
+  } catch (error) {
+    console.error('Error refreshing token:', error);
+    // Clear tokens on refresh failure
+    await clearTokens();
+    throw error;
+  }
+};
+
+export const logout = async (): Promise<void> => {
+  await clearTokens();
+};
+

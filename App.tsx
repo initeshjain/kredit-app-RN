@@ -1,44 +1,75 @@
 import React, { useState, useEffect } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createStackNavigator } from '@react-navigation/stack';
+import { View, ActivityIndicator, StyleSheet } from 'react-native';
 import DashboardScreen from './src/screens/DashboardScreen';
 import ContactListScreen from './src/screens/ContactListScreen';
 import ChatScreen from './src/screens/ChatScreen';
-import PhoneNumberScreen from './src/screens/PhoneNumberScreen';
-import { getUserPhone } from './src/utils/storage';
+import LoginScreen from './src/screens/LoginScreen';
+import OTPScreen from './src/screens/OTPScreen';
+import { isAuthenticated } from './src/utils/storage';
 import { RootStackParamList } from './src/types/navigation';
 
 const Stack = createStackNavigator<RootStackParamList>();
 
+type AuthState = 'checking' | 'login' | 'otp' | 'authenticated';
+
 const App: React.FC = () => {
-  const [userPhone, setUserPhone] = useState<string | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [authState, setAuthState] = useState<AuthState>('checking');
+  const [otpPhone, setOtpPhone] = useState<string>('');
+  const [otpEmail, setOtpEmail] = useState<string>('');
 
   useEffect(() => {
-    checkUserPhone();
+    checkAuth();
   }, []);
 
-  const checkUserPhone = async (): Promise<void> => {
+  const checkAuth = async (): Promise<void> => {
     try {
-      const phone = await getUserPhone();
-      setUserPhone(phone);
+      const authenticated = await isAuthenticated();
+      setAuthState(authenticated ? 'authenticated' : 'login');
     } catch (error) {
-      console.error('Error checking user phone:', error);
-    } finally {
-      setLoading(false);
+      console.error('Error checking auth:', error);
+      setAuthState('login');
     }
   };
 
-  const handlePhoneSet = (phone: string): void => {
-    setUserPhone(phone);
+  const handleOTPSent = (phone: string, email: string): void => {
+    setOtpPhone(phone);
+    setOtpEmail(email);
+    setAuthState('otp');
   };
 
-  if (loading) {
-    return null; // Or a loading screen
+  const handleOTPVerified = (): void => {
+    setAuthState('authenticated');
+  };
+
+  const handleBackToLogin = (): void => {
+    setAuthState('login');
+    setOtpPhone('');
+    setOtpEmail('');
+  };
+
+  if (authState === 'checking') {
+    return (
+      <View style={styles.loadingContainer}>
+        <ActivityIndicator size="large" color="#ffcd1c" />
+      </View>
+    );
   }
 
-  if (!userPhone) {
-    return <PhoneNumberScreen onPhoneSet={handlePhoneSet} />;
+  if (authState === 'login') {
+    return <LoginScreen onOTPSent={handleOTPSent} />;
+  }
+
+  if (authState === 'otp') {
+    return (
+      <OTPScreen
+        phone={otpPhone}
+        email={otpEmail}
+        onVerified={handleOTPVerified}
+        onBack={handleBackToLogin}
+      />
+    );
   }
 
   return (
@@ -104,5 +135,14 @@ const App: React.FC = () => {
     </NavigationContainer>
   );
 };
+
+const styles = StyleSheet.create({
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#fffdf5',
+  },
+});
 
 export default App;

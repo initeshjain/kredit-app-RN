@@ -11,7 +11,6 @@ import {
 } from 'react-native';
 import { getDashboard } from '../services/api';
 import { getAllContacts } from '../services/contacts';
-import { getUserPhone } from '../utils/storage';
 import { IContactWithBalance, IDashboardStats, IContact } from '../types';
 import { DashboardScreenNavigationProp } from '../types/navigation';
 
@@ -29,39 +28,19 @@ const DashboardScreen: FC<DashboardScreenProps> = ({ navigation }) => {
   });
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
-  const [userPhone, setUserPhone] = useState<string>('');
 
   useEffect(() => {
-    loadUserPhone();
     loadDeviceContacts();
+    loadDashboard();
   }, []);
-
-  useEffect(() => {
-    if (userPhone) {
-      loadDashboard();
-    }
-  }, [userPhone]);
 
   // Reload when screen comes into focus
   useEffect(() => {
     const unsubscribe = navigation.addListener('focus', () => {
-      if (userPhone) {
-        loadDashboard();
-      }
+      loadDashboard();
     });
     return unsubscribe;
   }, [navigation, userPhone]);
-
-  const loadUserPhone = async (): Promise<void> => {
-    try {
-      const phone = await getUserPhone();
-      if (phone) {
-        setUserPhone(phone);
-      }
-    } catch (error) {
-      console.error('Error loading user phone:', error);
-    }
-  };
 
   const loadDeviceContacts = async (): Promise<void> => {
     try {
@@ -90,7 +69,7 @@ const DashboardScreen: FC<DashboardScreenProps> = ({ navigation }) => {
 
   const loadDashboard = async (): Promise<void> => {
     try {
-      const data = await getDashboard(userPhone);
+      const data = await getDashboard();
       // Sort contacts by last transaction date (most recent first)
       const sortedContacts = [...data.contacts].sort((a, b) => {
         const dateA = new Date(a.lastTransactionDate).getTime();

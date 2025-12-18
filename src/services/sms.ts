@@ -1,4 +1,5 @@
 import { NativeModules, PermissionsAndroid, Platform } from 'react-native';
+import { removeCountryCode } from '../utils/phoneUtils';
 
 const { SmsSender } = NativeModules;
 
@@ -46,15 +47,10 @@ export const sendTransactionSMS = async (
     return false;
   }
 
-  let cleanPhone = phoneNumber.replace(/[^\d]/g, '');
+  // Remove country code properly (handles +1, +91, +123, etc.)
+  // This ensures USA numbers (+1) and India numbers (+91) are handled correctly
+  const localPhone = removeCountryCode(phoneNumber);
 
-  if (cleanPhone.startsWith('0')) {
-    cleanPhone = cleanPhone.substring(1);
-  }
-
-  if (cleanPhone.length === 10 && !cleanPhone.startsWith('91')) {
-    cleanPhone = `91${cleanPhone}`;
-  }
-
-  return await sendSmsAuto(cleanPhone, message);
+  // Use the local phone number for SMS (no country code needed for local SMS)
+  return await sendSmsAuto(localPhone, message);
 };

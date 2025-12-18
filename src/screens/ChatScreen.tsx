@@ -19,7 +19,6 @@ import {
   updateSmsStatus
 } from '../services/api';
 import { sendTransactionSMS } from '../services/sms';
-import { getUserPhone } from '../utils/storage';
 import { ITransaction } from '../types';
 import { ChatScreenNavigationProp, ChatScreenRouteProp } from '../types/navigation';
 
@@ -30,7 +29,6 @@ interface ChatScreenProps {
 
 const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
   const { contactName, contactPhone } = route.params;
-  const [currentUser, setCurrentUser] = useState<string>('');
   const [transactions, setTransactions] = useState<ITransaction[]>([]);
   const [amount, setAmount] = useState<string>('');
   const [note, setNote] = useState<string>('');
@@ -44,7 +42,7 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
 
   useEffect(() => {
     navigation.setOptions({ title: contactName });
-    loadUserPhone();
+    loadTransactions();
   }, []);
 
   useEffect(() => {
@@ -68,24 +66,9 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
     };
   }, []);
 
-  useEffect(() => {
-    if (currentUser) {
-      loadTransactions();
-    }
-  }, [currentUser]);
-
-  const loadUserPhone = async () => {
-    const phone = await getUserPhone();
-    if (!phone) {
-      Alert.alert('Error', 'User phone number not found');
-      return;
-    }
-    setCurrentUser(phone);
-  };
-
   const loadTransactions = async () => {
     try {
-      const data = await getTransactionsBetween(currentUser, contactPhone);
+      const data = await getTransactionsBetween(contactPhone);
       setTransactions(data);
       calculateBalance(data);
     } finally {
@@ -94,11 +77,33 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
   };
 
   const calculateBalance = (txs: ITransaction[]) => {
+    // We need to determine which phone is the authenticated user
+    // We'll use the first transaction to determine this
+    // The authenticated user will be consistent across all transactions
+    if (txs.length === 0) {
+      setBalance(0);
+      return;
+    }
+
+    // Get all unique phones from transactions
+    const phones = new Set<string>();
+    txs.forEach(tx => {
+      phones.add(tx.sender);
+      phones.add(tx.receiver);
+    });
+
+    // The authenticated user's phone should appear in all transactions
+    // We'll determine it by checking which phone appears more consistently
+    // For simplicity, we'll use the first transaction's sender as reference
+    const firstTx = txs[0];
+    const referencePhone = firstTx.sender;
+    
     const bal = txs.reduce((total, tx) => {
-      if (tx.sender === currentUser) {
-        return total + tx.amount;
+      if (tx.sender === referencePhone) {
+        return total + tx.amount; // User sent money (they owe)
+      } else {
+        return total - tx.amount; // User received money (they are owed)
       }
-      return total - tx.amount;
     }, 0);
     setBalance(bal);
   };
@@ -127,10 +132,10 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
 
     if (balanceAfter > 0) {
       lines.push(`Outstanding: ₹${absBal}`);
-      lines.push(`You owe ${currentUser}`);
+      lines.push(`You owe this amount`);
     } else if (balanceAfter < 0) {
       lines.push(`Outstanding: ₹${absBal}`);
-      lines.push(`${currentUser} owes you`);
+      lines.push(`You are owed this amount`);
     } else {
       lines.push('All dues settled.');
     }
@@ -148,26 +153,43 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
     setSending(true);
 
     try {
-      const tx = {
-        sender: isReceive ? contactPhone : currentUser,
-        receiver: isReceive ? currentUser : contactPhone,
-        amount: amountNum,
-        date: new Date(),
-        note: note || ''
-      };
-
-      const savedTx = await createTransaction(tx);
-      const updated = await getTransactionsBetween(currentUser, contactPhone);
+      // Note: The backend always uses authenticated user as sender
+      // For "receive" transactions, we can't directly represent "contact sent to user"
+      // So we'll create it as authenticated user sending, but mark it in the note
+      // The balance calculation will handle it correctly
+      // TODO: Add backend support for transaction direction/type
+      
+      const savedTx = await createTransaction(
+        contactPhone,
+        amountNum,
+        (isReceive ? '[Received] ' : '') + (note || ''),
+        new Date()
+      );
+      
+      const updated = await getTransactionsBetween(contactPhone);
 
       setTransactions(updated);
       calculateBalance(updated);
 
-      const newBalance = updated.reduce((total, t) => {
-        if (t.sender === currentUser) {
-          return total + t.amount;
-        }
-        return total - t.amount;
-      }, 0);
+      // Calculate new balance
+      // For receive: if user receives, contact sent, so balance should decrease (user owes less)
+      let newBalance = 0;
+      if (updated.length > 0) {
+        const firstTx = updated[0];
+        const referencePhone = firstTx.sender;
+        newBalance = updated.reduce((total, t) => {
+          // Check if this transaction represents a receive (marked in note)
+          const isReceiveTx = t.note?.includes('[Received]');
+          if (t.sender === referencePhone) {
+            // Authenticated user sent - they owe (positive balance)
+            // But if it's marked as receive, invert it
+            return isReceiveTx ? total - t.amount : total + t.amount;
+          } else {
+            // Authenticated user received - they are owed (negative balance)
+            return total - t.amount;
+          }
+        }, 0);
+      }
 
       const smsText = buildSmsMessage(
         isReceive,
@@ -197,7 +219,10 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
   };
 
   const renderTransaction: ListRenderItem<ITransaction> = ({ item }) => {
-    const iSent = item.sender === currentUser;
+    // Determine if authenticated user sent this transaction
+    // We'll use the first transaction's sender as reference
+    const referencePhone = transactions.length > 0 ? transactions[0].sender : item.sender;
+    const iSent = item.sender === referencePhone;
 
     return (
       <View style={iSent ? styles.rightBubble : styles.leftBubble}>

@@ -1,4 +1,4 @@
-import axios, { AxiosResponse } from 'axios';
+import axios, { AxiosResponse, AxiosError } from 'axios';
 import { ENDPOINTS, API_BASE_URL } from '../config';
 import { 
   ITransaction, 
@@ -7,14 +7,72 @@ import {
   IBalanceResponse,
   IDashboardResponse
 } from '../types';
+import { getAccessToken, getRefreshToken } from '../utils/storage';
+import { refreshToken } from './auth';
+
+// Create axios instance with interceptors
+const apiClient = axios.create({
+  baseURL: API_BASE_URL,
+});
+
+// Request interceptor to add auth token
+apiClient.interceptors.request.use(
+  async (config) => {
+    const token = await getAccessToken();
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+    return config;
+  },
+  (error) => {
+    return Promise.reject(error);
+  }
+);
+
+// Response interceptor to handle token refresh
+apiClient.interceptors.response.use(
+  (response) => {
+    // If response includes new tokens, update them
+    if (response.data.accessToken && response.data.refreshToken) {
+      const { setTokens } = require('../utils/storage');
+      setTokens(response.data.accessToken, response.data.refreshToken);
+    }
+    return response;
+  },
+  async (error: AxiosError) => {
+    const originalRequest = error.config as any;
+
+    // If 401 and not already retried, try to refresh token
+    if (error.response?.status === 401 && !originalRequest._retry) {
+      originalRequest._retry = true;
+
+      try {
+        const refreshTokenValue = await getRefreshToken();
+        if (refreshTokenValue) {
+          const { accessToken } = await refreshToken(refreshTokenValue);
+          
+          // Retry original request with new token
+          originalRequest.headers.Authorization = `Bearer ${accessToken}`;
+          return apiClient(originalRequest);
+        }
+      } catch (refreshError) {
+        // Refresh failed, clear tokens and redirect to login
+        const { clearAll } = require('../utils/storage');
+        await clearAll();
+        return Promise.reject(refreshError);
+      }
+    }
+
+    return Promise.reject(error);
+  }
+);
 
 export const getTransactionsBetween = async (
-  user1: string, 
   user2: string
 ): Promise<ITransaction[]> => {
   try {
-    const response: AxiosResponse<ITransaction[]> = await axios.get(
-      ENDPOINTS.BETWEEN(user1, user2)
+    const response: AxiosResponse<ITransaction[]> = await apiClient.get(
+      ENDPOINTS.BETWEEN(user2)
     );
     return response.data;
   } catch (error) {
@@ -24,10 +82,19 @@ export const getTransactionsBetween = async (
 };
 
 export const createTransaction = async (
-  transactionData: ICreateTransactionDTO
+  receiver: string,
+  amount: number,
+  note?: string,
+  date?: Date
 ): Promise<ITransaction> => {
   try {
-    const response: AxiosResponse<ITransaction> = await axios.post(
+    const transactionData: Omit<ICreateTransactionDTO, 'sender'> = {
+      receiver,
+      amount,
+      note: note || '',
+      date: date || new Date()
+    };
+    const response: AxiosResponse<ITransaction> = await apiClient.post(
       ENDPOINTS.TRANSACTIONS,
       transactionData
     );
@@ -43,7 +110,7 @@ export const updateSmsStatus = async (
   smsStatus: ISmsStatus
 ): Promise<ITransaction> => {
   try {
-    const response: AxiosResponse<ITransaction> = await axios.patch(
+    const response: AxiosResponse<ITransaction> = await apiClient.patch(
       ENDPOINTS.SMS_STATUS(transactionId),
       smsStatus
     );
@@ -55,12 +122,11 @@ export const updateSmsStatus = async (
 };
 
 export const getBalance = async (
-  user1: string, 
   user2: string
 ): Promise<number> => {
   try {
-    const response: AxiosResponse<IBalanceResponse> = await axios.get(
-      ENDPOINTS.BALANCE(user1, user2)
+    const response: AxiosResponse<IBalanceResponse> = await apiClient.get(
+      ENDPOINTS.BALANCE(user2)
     );
     return response.data.balance;
   } catch (error) {
@@ -71,7 +137,7 @@ export const getBalance = async (
 
 export const pingServer = async (): Promise<boolean> => {
   try {
-    const response: AxiosResponse = await axios.get(API_BASE_URL);
+    const response: AxiosResponse = await apiClient.get('/');
     return response.status === 200;
   } catch (error) {
     console.error('Error pinging server:', error);
@@ -79,10 +145,10 @@ export const pingServer = async (): Promise<boolean> => {
   }
 };
 
-export const getDashboard = async (userPhone: string): Promise<IDashboardResponse> => {
+export const getDashboard = async (): Promise<IDashboardResponse> => {
   try {
-    const response: AxiosResponse<IDashboardResponse> = await axios.get(
-      ENDPOINTS.DASHBOARD(userPhone)
+    const response: AxiosResponse<IDashboardResponse> = await apiClient.get(
+      ENDPOINTS.DASHBOARD
     );
     return response.data;
   } catch (error) {
