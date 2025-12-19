@@ -13,12 +13,16 @@ import { getDashboard } from '../services/api';
 import { getAllContacts } from '../services/contacts';
 import { IContactWithBalance, IDashboardStats, IContact } from '../types';
 import { DashboardScreenNavigationProp } from '../types/navigation';
+import { formatCurrency } from '../utils/numberFormatter';
+import { useCurrency } from '../contexts/CurrencyContext';
+import SettingsIcon from '../components/SettingsIcon';
 
 interface DashboardScreenProps {
   navigation: DashboardScreenNavigationProp;
 }
 
 const DashboardScreen: FC<DashboardScreenProps> = ({ navigation }) => {
+  const { currency, currencySymbol } = useCurrency();
   const [contacts, setContacts] = useState<IContactWithBalance[]>([]);
   const [deviceContacts, setDeviceContacts] = useState<IContact[]>([]);
   const [stats, setStats] = useState<IDashboardStats>({
@@ -34,13 +38,28 @@ const DashboardScreen: FC<DashboardScreenProps> = ({ navigation }) => {
     loadDashboard();
   }, []);
 
-  // Reload when screen comes into focus
+  // Reload when screen comes into focus or currency changes
   useEffect(() => {
     const unsubscribe = navigation.addListener('focus', () => {
       loadDashboard();
     });
     return unsubscribe;
-  }, [navigation, userPhone]);
+  }, [navigation, currency]);
+
+  // Set header right button for settings
+  useEffect(() => {
+    navigation.setOptions({
+      headerRight: () => (
+        <TouchableOpacity
+          onPress={() => navigation.navigate('Settings')}
+          style={{ marginRight: 15, padding: 4 }}
+          activeOpacity={0.7}
+        >
+          <SettingsIcon size={24} color="#000000" />
+        </TouchableOpacity>
+      ),
+    });
+  }, [navigation]);
 
   const loadDeviceContacts = async (): Promise<void> => {
     try {
@@ -106,10 +125,10 @@ const DashboardScreen: FC<DashboardScreenProps> = ({ navigation }) => {
   const renderContact: ListRenderItem<IContactWithBalance> = ({ item }) => {
     const balanceColor = item.balance > 0 ? '#388e3c' : item.balance < 0 ? '#d32f2f' : '#666';
     const balanceText = item.balance > 0 
-      ? `₹${item.balance.toFixed(2)} (They owe you)`
+      ? `${currencySymbol}${formatCurrency(item.balance, currency)} (They owe you)`
       : item.balance < 0 
-      ? `₹${Math.abs(item.balance).toFixed(2)} (You owe them)`
-      : '₹0 (Settled)';
+      ? `${currencySymbol}${formatCurrency(Math.abs(item.balance), currency)} (You owe them)`
+      : `${currencySymbol}0.00 (Settled)`;
 
     const contactName = getContactName(item.phone);
     const displayName = contactName !== item.phone ? contactName : item.phone;
@@ -162,13 +181,13 @@ const DashboardScreen: FC<DashboardScreenProps> = ({ navigation }) => {
         <View style={styles.statCard}>
           <Text style={styles.statLabel}>To Give</Text>
           <Text style={[styles.statValue, { color: '#d32f2f' }]}>
-            ₹{stats.totalToGive.toFixed(2)}
+            {currencySymbol}{formatCurrency(stats.totalToGive, currency)}
           </Text>
         </View>
         <View style={styles.statCard}>
           <Text style={styles.statLabel}>To Receive</Text>
           <Text style={[styles.statValue, { color: '#388e3c' }]}>
-            ₹{stats.totalToReceive.toFixed(2)}
+            {currencySymbol}{formatCurrency(stats.totalToReceive, currency)}
           </Text>
         </View>
         <View style={[styles.statCard, styles.finalStatCard]}>
@@ -177,7 +196,7 @@ const DashboardScreen: FC<DashboardScreenProps> = ({ navigation }) => {
             styles.statValue,
             { color: stats.finalAmount >= 0 ? '#388e3c' : '#d32f2f' }
           ]}>
-            ₹{Math.abs(stats.finalAmount).toFixed(2)}
+            {currencySymbol}{formatCurrency(Math.abs(stats.finalAmount), currency)}
           </Text>
           <Text style={styles.finalAmountLabel}>
             {stats.finalAmount >= 0 ? 'You will receive' : 'You need to give'}
@@ -298,8 +317,8 @@ const styles = StyleSheet.create({
     marginRight: 15
   },
   avatarText: {
-    color: '#000000',
-    fontSize: 14,
+    color: '#FFFFFF',
+    fontSize: 20,
     fontWeight: 'bold'
   },
   contactInfo: {

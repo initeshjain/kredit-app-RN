@@ -7,8 +7,10 @@ import ContactListScreen from './src/screens/ContactListScreen';
 import ChatScreen from './src/screens/ChatScreen';
 import LoginScreen from './src/screens/LoginScreen';
 import OTPScreen from './src/screens/OTPScreen';
+import SettingsScreen from './src/screens/SettingsScreen';
 import { isAuthenticated } from './src/utils/storage';
 import { RootStackParamList } from './src/types/navigation';
+import { CurrencyProvider } from './src/contexts/CurrencyContext';
 
 const Stack = createStackNavigator<RootStackParamList>();
 
@@ -40,7 +42,10 @@ const App: React.FC = () => {
   };
 
   const handleOTPVerified = (): void => {
-    setAuthState('authenticated');
+    // Small delay to ensure tokens are saved and component unmounts cleanly
+    setTimeout(() => {
+      setAuthState('authenticated');
+    }, 150);
   };
 
   const handleBackToLogin = (): void => {
@@ -73,66 +78,73 @@ const App: React.FC = () => {
   }
 
   return (
-    <NavigationContainer
-      theme={{
-        dark: false,
-        colors: {
-          primary: '#ffcd1c',
-          background: '#fffdf5',
-          card: '#fffdf5',
-          text: '#000000',
-          border: '#e0e0e0',
-          notification: '#ffcd1c',
-        },
-        fonts: {
-          regular: {
-            fontFamily: 'System',
-            fontWeight: 'normal',
+    <CurrencyProvider>
+      <NavigationContainer
+        theme={{
+          dark: false,
+          colors: {
+            primary: '#ffcd1c',
+            background: '#fffdf5',
+            card: '#fffdf5',
+            text: '#000000',
+            border: '#e0e0e0',
+            notification: '#ffcd1c',
           },
-          medium: {
-            fontFamily: 'System',
-            fontWeight: '500',
-          },
-          bold: {
-            fontFamily: 'System',
-            fontWeight: 'bold',
-          },
-          heavy: {
-            fontFamily: 'System',
-            fontWeight: '800',
-          },
-        },
-      }}
-    >
-      <Stack.Navigator
-        initialRouteName="Dashboard"
-        screenOptions={{
-          headerStyle: {
-            backgroundColor: '#ffcd1c',
-          },
-          headerTintColor: '#000000',
-          headerTitleStyle: {
-            fontWeight: 'bold',
-            color: '#000000',
+          fonts: {
+            regular: {
+              fontFamily: 'System',
+              fontWeight: 'normal',
+            },
+            medium: {
+              fontFamily: 'System',
+              fontWeight: '500',
+            },
+            bold: {
+              fontFamily: 'System',
+              fontWeight: 'bold',
+            },
+            heavy: {
+              fontFamily: 'System',
+              fontWeight: '800',
+            },
           },
         }}
       >
-        <Stack.Screen 
-          name="Dashboard" 
-          component={DashboardScreen}
-          options={{ title: 'Kredit' }}
-        />
-        <Stack.Screen 
-          name="Contacts" 
-          component={ContactListScreen}
-          options={{ title: 'Search Contacts' }}
-        />
-        <Stack.Screen 
-          name="Chat" 
-          component={ChatScreen}
-        />
-      </Stack.Navigator>
-    </NavigationContainer>
+        <Stack.Navigator
+          initialRouteName="Dashboard"
+          screenOptions={{
+            headerStyle: {
+              backgroundColor: '#ffcd1c',
+            },
+            headerTintColor: '#000000',
+            headerTitleStyle: {
+              fontWeight: 'bold',
+              color: '#000000',
+            },
+          }}
+        >
+          <Stack.Screen 
+            name="Dashboard" 
+            component={DashboardScreen}
+            options={{ title: 'Kredit' }}
+          />
+          <Stack.Screen 
+            name="Contacts" 
+            component={ContactListScreen}
+            options={{ title: 'Search Contacts' }}
+          />
+          <Stack.Screen 
+            name="Chat" 
+            component={ChatScreen}
+          />
+          <Stack.Screen 
+            name="Settings" 
+            component={SettingsScreen}
+            options={{ title: 'Settings' }}
+          />
+        </Stack.Navigator>
+      </NavigationContainer>
+    </CurrencyProvider>
   );
 };
 

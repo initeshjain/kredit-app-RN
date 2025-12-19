@@ -21,6 +21,8 @@ import {
 import { sendTransactionSMS } from '../services/sms';
 import { ITransaction } from '../types';
 import { ChatScreenNavigationProp, ChatScreenRouteProp } from '../types/navigation';
+import { formatCurrency, formatNumber } from '../utils/numberFormatter';
+import { useCurrency } from '../contexts/CurrencyContext';
 
 interface ChatScreenProps {
   navigation: ChatScreenNavigationProp;
@@ -28,6 +30,7 @@ interface ChatScreenProps {
 }
 
 const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
+  const { currency, currencySymbol } = useCurrency();
   const { contactName, contactPhone } = route.params;
   const [transactions, setTransactions] = useState<ITransaction[]>([]);
   const [amount, setAmount] = useState<string>('');
@@ -117,9 +120,9 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
     const lines: string[] = [];
 
     if (isReceive) {
-      lines.push(`₹${amount} received.`);
+      lines.push(`${currencySymbol}${formatNumber(amount, 0, currency)} received.`);
     } else {
-      lines.push(`₹${amount} sent.`);
+      lines.push(`${currencySymbol}${formatNumber(amount, 0, currency)} sent.`);
     }
 
     if (note?.trim()) {
@@ -131,10 +134,10 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
     const absBal = Math.abs(balanceAfter);
 
     if (balanceAfter > 0) {
-      lines.push(`Outstanding: ₹${absBal}`);
+      lines.push(`Outstanding: ${currencySymbol}${formatNumber(absBal, 0, currency)}`);
       lines.push(`You owe this amount`);
     } else if (balanceAfter < 0) {
-      lines.push(`Outstanding: ₹${absBal}`);
+      lines.push(`Outstanding: ${currencySymbol}${formatNumber(absBal, 0, currency)}`);
       lines.push(`You are owed this amount`);
     } else {
       lines.push('All dues settled.');
@@ -227,7 +230,7 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
     return (
       <View style={iSent ? styles.rightBubble : styles.leftBubble}>
         <Text style={iSent ? styles.sentAmount : styles.receivedAmount}>
-          ₹{item.amount}
+          {currencySymbol}{formatNumber(item.amount, 0, currency)}
         </Text>
         <Text style={styles.note}>{item.note}</Text>
         <Text style={styles.date}>
@@ -257,7 +260,7 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
           styles.balance,
           { color: balance > 0 ? 'green' : balance < 0 ? 'red' : 'gray' }
         ]}>
-          Balance: ₹{Math.abs(balance)}
+          Balance: {currencySymbol}{formatNumber(Math.abs(balance), 0, currency)}
           {balance > 0 && ' (They owe you)'}
           {balance < 0 && ' (You owe them)'}
           {balance === 0 && ' (Settled)'}

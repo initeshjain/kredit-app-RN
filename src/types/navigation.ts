@@ -8,6 +8,7 @@ export type RootStackParamList = {
     contactName: string;
     contactPhone: string;
   };
+  Settings: undefined;
 };
 
 export type DashboardScreenNavigationProp = StackNavigationProp<
@@ -26,3 +27,8 @@ export type ChatScreenNavigationProp = StackNavigationProp<
 >;
 
 export type ChatScreenRouteProp = RouteProp<RootStackParamList, 'Chat'>;
+
+export type SettingsScreenNavigationProp = StackNavigationProp<
+  RootStackParamList,
+  'Settings'
+>;

@@ -8,7 +8,8 @@ import {
   Alert,
   KeyboardAvoidingView,
   Platform,
-  ScrollView
+  ScrollView,
+  InteractionManager
 } from 'react-native';
 import { verifyOTP } from '../services/auth';
 
@@ -80,14 +81,19 @@ const OTPScreen: FC<OTPScreenProps> = ({ phone, email, onVerified, onBack }) => 
     setLoading(true);
     try {
       await verifyOTP(phone, otpString);
-      onVerified();
+      // Wait for interactions to complete before transitioning
+      InteractionManager.runAfterInteractions(() => {
+        // Use setTimeout to ensure state update happens after current render cycle
+        setTimeout(() => {
+          onVerified();
+        }, 100);
+      });
     } catch (error: any) {
       const errorMessage = error.response?.data?.error || 'Invalid OTP. Please try again.';
       Alert.alert('Verification Failed', errorMessage);
       // Clear OTP on error
       setOtp(['', '', '', '', '', '']);
       inputRefs.current[0]?.focus();
-    } finally {
       setLoading(false);
     }
   };
