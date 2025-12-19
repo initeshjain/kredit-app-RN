@@ -7,7 +7,8 @@ import {
   StyleSheet,
   ActivityIndicator,
   ListRenderItem,
-  RefreshControl
+  RefreshControl,
+  TextInput
 } from 'react-native';
 import { getDashboard } from '../services/api';
 import { getAllContacts } from '../services/contacts';
@@ -16,6 +17,11 @@ import { DashboardScreenNavigationProp } from '../types/navigation';
 import { formatCurrency } from '../utils/numberFormatter';
 import { useCurrency } from '../contexts/CurrencyContext';
 import SettingsIcon from '../components/SettingsIcon';
+import UserIcon from '../components/UserIcon';
+import EyeIcon from '../components/EyeIcon';
+import AdBanner from '../components/AdBanner';
+import ScribbleArrow from '../components/ScribbleArrow';
+import { Colors, Spacing, BorderRadius, FontSizes, FontWeights, Shadows } from '../constants/theme';
 
 interface DashboardScreenProps {
   navigation: DashboardScreenNavigationProp;
@@ -32,6 +38,13 @@ const DashboardScreen: FC<DashboardScreenProps> = ({ navigation }) => {
   });
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [filteredContacts, setFilteredContacts] = useState<IContactWithBalance[]>([]);
+  const [balanceVisible, setBalanceVisible] = useState<boolean>(true);
+  const [showAd, setShowAd] = useState<boolean>(false);
+  const [showScribbleArrow, setShowScribbleArrow] = useState<boolean>(false);
+  const [adVisible, setAdVisible] = useState<boolean>(false);
+  const [adShownThisSession, setAdShownThisSession] = useState<boolean>(false);
 
   useEffect(() => {
     loadDeviceContacts();
@@ -46,17 +59,46 @@ const DashboardScreen: FC<DashboardScreenProps> = ({ navigation }) => {
     return unsubscribe;
   }, [navigation, currency]);
 
-  // Set header right button for settings
+  // Update filtered contacts when contacts or search query changes
+  useEffect(() => {
+    if (!searchQuery.trim()) {
+      setFilteredContacts(contacts);
+    } else {
+      const filtered = contacts.filter(contact => {
+        const contactName = getContactName(contact.phone);
+        const searchLower = searchQuery.toLowerCase();
+        return (
+          contactName.toLowerCase().includes(searchLower) ||
+          contact.phone.includes(searchLower)
+        );
+      });
+      setFilteredContacts(filtered);
+    }
+    
+    const hasNoTransactions = contacts.length === 0 || !contacts.some(c => c.transactionCount > 0);
+    setShowScribbleArrow(hasNoTransactions && !searchQuery.trim());
+  }, [contacts, searchQuery, deviceContacts]);
+
+  // Set header right buttons for user profile and settings
   useEffect(() => {
     navigation.setOptions({
       headerRight: () => (
-        <TouchableOpacity
-          onPress={() => navigation.navigate('Settings')}
-          style={{ marginRight: 15, padding: 4 }}
-          activeOpacity={0.7}
-        >
-          <SettingsIcon size={24} color="#000000" />
-        </TouchableOpacity>
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginRight: 15 }}>
+          <TouchableOpacity
+            onPress={() => navigation.navigate('EditProfile')}
+            style={{ marginRight: 12, padding: 4 }}
+            activeOpacity={0.7}
+          >
+            <UserIcon size={24} color="#FFFFFF" />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => navigation.navigate('Settings')}
+            style={{ padding: 4 }}
+            activeOpacity={0.7}
+          >
+            <SettingsIcon size={24} color="#FFFFFF" />
+          </TouchableOpacity>
+        </View>
       ),
     });
   }, [navigation]);
@@ -89,14 +131,25 @@ const DashboardScreen: FC<DashboardScreenProps> = ({ navigation }) => {
   const loadDashboard = async (): Promise<void> => {
     try {
       const data = await getDashboard();
-      // Sort contacts by last transaction date (most recent first)
       const sortedContacts = [...data.contacts].sort((a, b) => {
         const dateA = new Date(a.lastTransactionDate).getTime();
         const dateB = new Date(b.lastTransactionDate).getTime();
         return dateB - dateA;
       });
       setContacts(sortedContacts);
+      setFilteredContacts(sortedContacts);
       setStats(data.stats);
+      
+      const hasTransactions = data.contacts.length > 0 && data.contacts.some(c => c.transactionCount > 0);
+      setShowAd(hasTransactions);
+      
+      const hasNoTransactions = data.contacts.length === 0 || !data.contacts.some(c => c.transactionCount > 0);
+      setShowScribbleArrow(hasNoTransactions);
+      
+      if (hasTransactions && !loading && !adShownThisSession) {
+        setAdVisible(true);
+        setAdShownThisSession(true);
+      }
     } catch (error) {
       console.error('Failed to load dashboard:', error);
     } finally {
@@ -122,8 +175,12 @@ const DashboardScreen: FC<DashboardScreenProps> = ({ navigation }) => {
     navigation.navigate('Contacts');
   };
 
+  const handleSearch = (query: string): void => {
+    setSearchQuery(query);
+  };
+
   const renderContact: ListRenderItem<IContactWithBalance> = ({ item }) => {
-    const balanceColor = item.balance > 0 ? '#388e3c' : item.balance < 0 ? '#d32f2f' : '#666';
+    const balanceColor = item.balance > 0 ? Colors.received : item.balance < 0 ? Colors.sent : Colors.settled;
     const balanceText = item.balance > 0 
       ? `${currencySymbol}${formatCurrency(item.balance, currency)} (They owe you)`
       : item.balance < 0 
@@ -168,66 +225,101 @@ const DashboardScreen: FC<DashboardScreenProps> = ({ navigation }) => {
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#ffcd1c" />
+        <ActivityIndicator size="large" color="#3B82F6" />
         <Text style={styles.loadingText}>Loading dashboard...</Text>
       </View>
     );
   }
 
+  const displayBalance = balanceVisible 
+    ? `${stats.finalAmount < 0 ? '-' : ''}${currencySymbol}${formatCurrency(Math.abs(stats.finalAmount), currency)}`
+    : '••••••';
+  
+  const displayToGive = balanceVisible
+    ? `-${currencySymbol}${formatCurrency(stats.totalToGive, currency)}`
+    : '••••';
+  
+  const displayToReceive = balanceVisible
+    ? `${currencySymbol}${formatCurrency(stats.totalToReceive, currency)}`
+    : '••••';
+
   return (
     <View style={styles.container}>
-      {/* Stats Section */}
-      <View style={styles.statsContainer}>
-        <View style={styles.statCard}>
-          <Text style={styles.statLabel}>To Give</Text>
-          <Text style={[styles.statValue, { color: '#d32f2f' }]}>
-            {currencySymbol}{formatCurrency(stats.totalToGive, currency)}
-          </Text>
+      {/* Balance Header Section */}
+      <View style={styles.balanceHeader}>
+        <View style={styles.balanceHeaderContent}>
+          <Text style={styles.balanceLabel}>Current Balance</Text>
+          <View style={styles.balanceRow}>
+            <Text style={styles.balanceAmount}>{displayBalance}</Text>
+            <TouchableOpacity
+              onPress={() => setBalanceVisible(!balanceVisible)}
+              style={styles.eyeButton}
+              activeOpacity={0.7}
+            >
+              <EyeIcon size={24} color="#FFFFFF" visible={balanceVisible} />
+            </TouchableOpacity>
+          </View>
         </View>
-        <View style={styles.statCard}>
-          <Text style={styles.statLabel}>To Receive</Text>
-          <Text style={[styles.statValue, { color: '#388e3c' }]}>
-            {currencySymbol}{formatCurrency(stats.totalToReceive, currency)}
-          </Text>
-        </View>
-        <View style={[styles.statCard, styles.finalStatCard]}>
-          <Text style={styles.statLabel}>Final Amount</Text>
-          <Text style={[
-            styles.statValue,
-            { color: stats.finalAmount >= 0 ? '#388e3c' : '#d32f2f' }
-          ]}>
-            {currencySymbol}{formatCurrency(Math.abs(stats.finalAmount), currency)}
-          </Text>
-          <Text style={styles.finalAmountLabel}>
-            {stats.finalAmount >= 0 ? 'You will receive' : 'You need to give'}
-          </Text>
+        
+        {/* To Give and To Receive */}
+        <View style={styles.balanceDetails}>
+          <View style={styles.balanceDetailItem}>
+            <Text style={styles.balanceDetailLabel}>To Give</Text>
+            <Text style={styles.balanceDetailValue}>
+              {displayToGive}
+            </Text>
+          </View>
+          <View style={styles.balanceDetailItem}>
+            <Text style={styles.balanceDetailLabel}>To Receive</Text>
+            <Text style={styles.balanceDetailValue}>
+              {displayToReceive}
+            </Text>
+          </View>
         </View>
       </View>
 
-      {/* Contacts List */}
-      <FlatList
-        data={contacts}
-        keyExtractor={(item) => item.phone}
-        renderItem={renderContact}
-        style={styles.list}
-        contentContainerStyle={styles.listContent}
+      {/* White Content Section - Overlaps Blue Header */}
+      <View style={styles.whiteContentSection}>
+        {/* Search Field */}
+        <View style={styles.searchContainer}>
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Search contacts..."
+            placeholderTextColor="#94a3b8"
+            value={searchQuery}
+            onChangeText={handleSearch}
+          />
+        </View>
+
+        {/* Contacts List */}
+        <FlatList
+          data={filteredContacts}
+          keyExtractor={(item) => item.phone}
+          renderItem={renderContact}
+          style={styles.list}
+          contentContainerStyle={styles.listContent}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            colors={['#ffcd1c']}
-            tintColor="#ffcd1c"
+            colors={['#3B82F6']}
+            tintColor="#3B82F6"
           />
         }
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
-            <Text style={styles.emptyText}>No transactions yet</Text>
+            <Text style={styles.emptyText}>
+              {searchQuery ? 'No contacts found' : 'No transactions yet'}
+            </Text>
             <Text style={styles.emptySubtext}>
-              Tap the + button to add a contact and start tracking
+              {searchQuery 
+                ? 'Try a different search term'
+                : 'Tap the + button to add a contact and start tracking'}
             </Text>
           </View>
         }
-      />
+        />
+      </View>
 
       {/* Floating Action Button */}
       <TouchableOpacity
@@ -237,6 +329,17 @@ const DashboardScreen: FC<DashboardScreenProps> = ({ navigation }) => {
       >
         <Text style={styles.fabText}>+</Text>
       </TouchableOpacity>
+
+      {/* Scribble Arrow - Show when no transactions */}
+      {showScribbleArrow && !searchQuery && (
+        <ScribbleArrow color={Colors.primary} size={160} />
+      )}
+
+      {/* Ad Overlay - Show as modal when there are transactions */}
+      <AdBanner
+        visible={adVisible}
+        onClose={() => setAdVisible(false)}
+      />
     </View>
   );
 };
@@ -244,96 +347,140 @@ const DashboardScreen: FC<DashboardScreenProps> = ({ navigation }) => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#fffdf5'
+    backgroundColor: Colors.background
   },
   loadingContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#fffdf5'
+    backgroundColor: Colors.background
   },
   loadingText: {
     marginTop: 10,
-    fontSize: 16,
-    color: '#000000'
+    fontSize: FontSizes.lg,
+    color: Colors.textDark
   },
-  statsContainer: {
-    flexDirection: 'row',
-    padding: 15,
-    backgroundColor: '#fffdf5',
-    borderBottomWidth: 1,
-    borderColor: '#e0e0e0',
-    gap: 10
+  balanceHeader: {
+    backgroundColor: Colors.primary,
+    paddingTop: Spacing.xl,
+    paddingBottom: 44,
+    marginBottom: 0,
+    paddingHorizontal: Spacing.xl,
   },
-  statCard: {
+  whiteContentSection: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
-    padding: 12,
-    borderRadius: 10,
+    backgroundColor: Colors.background,
+    borderTopLeftRadius: BorderRadius.xxl,
+    borderTopRightRadius: BorderRadius.xxl,
+    marginTop: -32,
+    paddingTop: 32,
+  },
+  balanceHeaderContent: {
+    marginBottom: 24,
+  },
+  balanceLabel: {
+    fontSize: FontSizes.md,
+    color: Colors.headerText,
+    opacity: 0.9,
+    marginBottom: Spacing.sm,
+    fontWeight: FontWeights.medium,
+  },
+  balanceRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#e0e0e0'
+    justifyContent: 'space-between',
   },
-  finalStatCard: {
-    borderColor: '#ffcd1c',
-    borderWidth: 2
+  balanceAmount: {
+    fontSize: 36,
+    fontWeight: FontWeights.bold,
+    color: Colors.headerText,
+    flex: 1,
   },
-  statLabel: {
-    fontSize: 12,
-    color: '#666',
-    marginBottom: 5,
-    fontWeight: '500'
+  eyeButton: {
+    padding: 8,
+    marginLeft: 12,
   },
-  statValue: {
-    fontSize: 16,
-    fontWeight: 'bold'
+  balanceDetails: {
+    flexDirection: 'row',
+    gap: 20,
+    paddingTop: 20,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.2)',
   },
-  finalAmountLabel: {
-    fontSize: 10,
-    color: '#666',
-    marginTop: 4
+  balanceDetailItem: {
+    flex: 1,
+  },
+  balanceDetailLabel: {
+    fontSize: FontSizes.sm,
+    color: Colors.headerText,
+    opacity: 0.8,
+    marginBottom: 6,
+    fontWeight: FontWeights.medium,
+  },
+  balanceDetailValue: {
+    fontSize: FontSizes.xl,
+    fontWeight: FontWeights.bold,
+    color: Colors.headerText,
+  },
+  searchContainer: {
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.xs,
+    paddingBottom: Spacing.xl,
+    backgroundColor: Colors.background
+  },
+  searchInput: {
+    backgroundColor: Colors.surface,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md,
+    borderRadius: BorderRadius.lg,
+    fontSize: FontSizes.lg,
+    color: Colors.textDark,
+    ...Shadows.sm
   },
   list: {
     flex: 1
   },
   listContent: {
-    paddingBottom: 80
+    paddingHorizontal: Spacing.lg,
+    paddingTop: 0,
+    paddingBottom: 90,
+    gap: 12
   },
   contactItem: {
     flexDirection: 'row',
-    padding: 15,
-    backgroundColor: '#fffdf5',
-    borderBottomWidth: 1,
-    borderColor: '#e0e0e0',
-    alignItems: 'center'
+    padding: Spacing.lg,
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.lg,
+    alignItems: 'center',
+    ...Shadows.sm
   },
   avatarContainer: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    backgroundColor: '#ffcd1c',
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: Colors.info,
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 15
+    marginRight: Spacing.lg
   },
   avatarText: {
-    color: '#FFFFFF',
-    fontSize: 20,
-    fontWeight: 'bold'
+    color: Colors.white,
+    fontSize: FontSizes.xl,
+    fontWeight: FontWeights.bold
   },
   contactInfo: {
     flex: 1
   },
   contactName: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#000000',
-    marginBottom: 2
+    fontSize: FontSizes.lg,
+    fontWeight: FontWeights.semibold,
+    color: Colors.textDark,
+    marginBottom: Spacing.xs
   },
   contactPhone: {
-    fontSize: 12,
-    color: '#666',
-    marginBottom: 4
+    fontSize: FontSizes.sm,
+    color: Colors.textMuted,
+    marginBottom: 6
   },
   balanceText: {
     fontSize: 14,
@@ -341,16 +488,16 @@ const styles = StyleSheet.create({
     marginBottom: 2
   },
   transactionCount: {
-    fontSize: 12,
-    color: '#666',
+    fontSize: FontSizes.sm,
+    color: Colors.textMuted,
     marginTop: 2
   },
   arrowContainer: {
-    marginLeft: 10
+    marginLeft: Spacing.md
   },
   arrow: {
-    fontSize: 24,
-    color: '#999'
+    fontSize: FontSizes.xxl,
+    color: Colors.textLight
   },
   emptyContainer: {
     padding: 40,
@@ -358,35 +505,31 @@ const styles = StyleSheet.create({
     marginTop: 50
   },
   emptyText: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: '#000000',
-    marginBottom: 8
+    fontSize: FontSizes.xl,
+    fontWeight: FontWeights.semibold,
+    color: Colors.textDark,
+    marginBottom: Spacing.sm
   },
   emptySubtext: {
-    fontSize: 14,
-    color: '#666',
+    fontSize: FontSizes.md,
+    color: Colors.textMuted,
     textAlign: 'center'
   },
   fab: {
     position: 'absolute',
-    right: 20,
-    bottom: 20,
+    right: Spacing.xl,
+    bottom: Spacing.xl,
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: '#ffcd1c',
+    backgroundColor: Colors.primary,
     justifyContent: 'center',
     alignItems: 'center',
-    elevation: 6,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.3,
-    shadowRadius: 4
+    ...Shadows.lg
   },
   fabText: {
     fontSize: 32,
-    color: '#000000',
+    color: Colors.white,
     fontWeight: '300',
     lineHeight: 32
   }

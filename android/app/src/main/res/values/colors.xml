@@ -1,21 +1,58 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Primary colors -->
+    <color name="primary">#234f9d</color>
+    <color name="primary_dark">#1a3d7a</color>
+    <color name="primary_light">#3B82F6</color>
+    
+    <!-- Background colors -->
+    <color name="background">#f2f4f7</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="card">#FFFFFF</color>
+    
     <!-- Splash screen background color -->
-    <color name="splash_background">#fffdf5</color>
+    <color name="splash_background">#234f9d</color>
     
     <!-- App background color -->
-    <color name="app_background">#fffdf5</color>
+    <color name="app_background">#f2f4f7</color>
     
-    <!-- Text color -->
-    <color name="text_color">#000000</color>
+    <!-- Text colors -->
+    <color name="text_dark">#020617</color>
+    <color name="text_muted">#475569</color>
+    <color name="text_light">#94a3b8</color>
+    <color name="text_color">#020617</color>
     
-    <!-- Header background color -->
-    <color name="header_background">#ffcd1c</color>
+    <!-- Border colors -->
+    <color name="border">#E2E8F0</color>
+    <color name="border_light">#F1F5F9</color>
     
-    <!-- Primary button background -->
-    <color name="button_primary">#ffcd1c</color>
+    <!-- Status colors -->
+    <color name="success">#388e3c</color>
+    <color name="error">#d32f2f</color>
+    <color name="warning">#FFC107</color>
+    <color name="info">#3B82F6</color>
     
-    <!-- Secondary button background -->
+    <!-- Header colors -->
+    <color name="header_background">#234f9d</color>
+    <color name="header_text">#FFFFFF</color>
+    
+    <!-- Button colors -->
+    <color name="button_primary">#3B82F6</color>
+    <color name="button_success">#388e3c</color>
+    <color name="button_danger">#d32f2f</color>
+    <color name="button_disabled">#94a3b8</color>
     <color name="button_secondary">#FFFFFF</color>
+    
+    <!-- Transaction colors -->
+    <color name="sent">#d32f2f</color>
+    <color name="received">#388e3c</color>
+    <color name="settled">#666666</color>
+    
+    <!-- Loading indicator -->
+    <color name="loading_indicator">#234f9d</color>
+    
+    <!-- White and black -->
+    <color name="white">#FFFFFF</color>
+    <color name="black">#000000</color>
 </resources>
 

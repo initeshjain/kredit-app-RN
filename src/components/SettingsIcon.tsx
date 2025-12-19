@@ -8,7 +8,7 @@ interface SettingsIconProps {
 
 const SettingsIcon: React.FC<SettingsIconProps> = ({ 
   size = 24, 
-  color = '#000000' 
+  color = '#FFFFFF' 
 }) => {
   return (
     <Svg

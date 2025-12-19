@@ -2,7 +2,8 @@ import axios, { AxiosResponse, AxiosError } from 'axios';
 import { ENDPOINTS, API_BASE_URL } from '../config';
 import { 
   ITransaction, 
-  ICreateTransactionDTO, 
+  ICreateTransactionDTO,
+  IUpdateTransactionDTO, 
   ISmsStatus, 
   IBalanceResponse,
   IDashboardResponse
@@ -84,15 +85,17 @@ export const getTransactionsBetween = async (
 export const createTransaction = async (
   receiver: string,
   amount: number,
+  transactionDate: Date,
   note?: string,
-  date?: Date
+  isReceive?: boolean
 ): Promise<ITransaction> => {
   try {
-    const transactionData: Omit<ICreateTransactionDTO, 'sender'> = {
+    const transactionData: Omit<ICreateTransactionDTO, 'sender'> & { isReceive?: boolean } = {
       receiver,
       amount,
+      transactionDate,
       note: note || '',
-      date: date || new Date()
+      isReceive: isReceive || false
     };
     const response: AxiosResponse<ITransaction> = await apiClient.post(
       ENDPOINTS.TRANSACTIONS,
@@ -101,6 +104,22 @@ export const createTransaction = async (
     return response.data;
   } catch (error) {
     console.error('Error creating transaction:', error);
+    throw error;
+  }
+};
+
+export const updateTransaction = async (
+  transactionId: string,
+  updateData: IUpdateTransactionDTO
+): Promise<ITransaction> => {
+  try {
+    const response: AxiosResponse<ITransaction> = await apiClient.put(
+      `${ENDPOINTS.TRANSACTIONS}/${transactionId}`,
+      updateData
+    );
+    return response.data;
+  } catch (error) {
+    console.error('Error updating transaction:', error);
     throw error;
   }
 };

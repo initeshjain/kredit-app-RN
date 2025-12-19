@@ -135,7 +135,7 @@ const OTPScreen: FC<OTPScreenProps> = ({ phone, email, onVerified, onBack }) => 
             {otp.map((digit, index) => (
               <TextInput
                 key={index}
-                ref={(ref) => (inputRefs.current[index] = ref)}
+                ref={(ref) => { inputRefs.current[index] = ref; }}
                 style={[styles.otpInput, digit && styles.otpInputFilled]}
                 value={digit}
                 onChangeText={(value) => handleOtpChange(value, index)}
@@ -186,7 +186,7 @@ const OTPScreen: FC<OTPScreenProps> = ({ phone, email, onVerified, onBack }) => 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#fffdf5',
+    backgroundColor: '#f2f4f7',
   },
   scrollContent: {
     flexGrow: 1,
@@ -201,19 +201,19 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 28,
     fontWeight: 'bold',
-    color: '#000000',
+    color: '#020617',
     textAlign: 'center',
     marginBottom: 10,
   },
   subtitle: {
     fontSize: 16,
-    color: '#666666',
+    color: '#475569',
     textAlign: 'center',
     marginBottom: 30,
   },
   email: {
     fontWeight: '600',
-    color: '#000000',
+    color: '#020617',
   },
   otpContainer: {
     flexDirection: 'row',
@@ -225,29 +225,29 @@ const styles = StyleSheet.create({
     height: 55,
     backgroundColor: '#FFFFFF',
     borderWidth: 2,
-    borderColor: '#ddd',
+    borderColor: '#E2E8F0',
     borderRadius: 10,
     fontSize: 24,
     fontWeight: 'bold',
     textAlign: 'center',
-    color: '#000000',
+    color: '#020617',
   },
   otpInputFilled: {
-    borderColor: '#ffcd1c',
-    backgroundColor: '#fffef0',
+    borderColor: '#3B82F6',
+    backgroundColor: '#EFF6FF',
   },
   button: {
-    backgroundColor: '#ffcd1c',
+    backgroundColor: '#3B82F6',
     padding: 15,
     borderRadius: 10,
     alignItems: 'center',
     marginBottom: 20,
   },
   buttonDisabled: {
-    backgroundColor: '#aaa',
+    backgroundColor: '#94a3b8',
   },
   buttonText: {
-    color: '#000000',
+    color: '#FFFFFF',
     fontSize: 16,
     fontWeight: 'bold',
   },
@@ -259,15 +259,15 @@ const styles = StyleSheet.create({
   },
   resendText: {
     fontSize: 14,
-    color: '#666666',
+    color: '#475569',
   },
   resendLink: {
     fontSize: 14,
-    color: '#ffcd1c',
+    color: '#3B82F6',
     fontWeight: '600',
   },
   resendLinkDisabled: {
-    color: '#999999',
+    color: '#94a3b8',
   },
   backButton: {
     padding: 10,
@@ -275,7 +275,7 @@ const styles = StyleSheet.create({
   },
   backButtonText: {
     fontSize: 14,
-    color: '#666666',
+    color: '#475569',
     textDecorationLine: 'underline',
   },
 });

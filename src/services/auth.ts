@@ -1,6 +1,6 @@
 import axios, { AxiosResponse } from 'axios';
 import { API_BASE_URL } from '../config';
-import { setTokens, clearTokens } from '../utils/storage';
+import { setTokens, clearTokens, setUserPhone } from '../utils/storage';
 
 export interface ILoginResponse {
   message: string;
@@ -43,8 +43,9 @@ export const verifyOTP = async (phone: string, otp: string): Promise<IVerifyOTPR
       { phone, otp }
     );
     
-    // Save tokens to storage
+    // Save tokens and user phone to storage
     await setTokens(response.data.accessToken, response.data.refreshToken);
+    await setUserPhone(response.data.user.phone);
     
     return response.data;
   } catch (error) {
@@ -74,5 +75,54 @@ export const refreshToken = async (refreshTokenValue: string): Promise<IRefreshT
 
 export const logout = async (): Promise<void> => {
   await clearTokens();
+};
+
+export interface IUserProfile {
+  phone: string;
+  email: string;
+  name: string;
+}
+
+export const getProfile = async (): Promise<IUserProfile> => {
+  try {
+    const { getAccessToken } = await import('../utils/storage');
+    const token = await getAccessToken();
+    
+    const response: AxiosResponse<IUserProfile> = await axios.get(
+      `${API_BASE_URL}/api/auth/profile`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`
+        }
+      }
+    );
+    
+    return response.data;
+  } catch (error) {
+    console.error('Error getting profile:', error);
+    throw error;
+  }
+};
+
+export const updateProfile = async (name: string): Promise<IUserProfile> => {
+  try {
+    const { getAccessToken } = await import('../utils/storage');
+    const token = await getAccessToken();
+    
+    const response: AxiosResponse<IUserProfile> = await axios.put(
+      `${API_BASE_URL}/api/auth/profile`,
+      { name },
+      {
+        headers: {
+          Authorization: `Bearer ${token}`
+        }
+      }
+    );
+    
+    return response.data;
+  } catch (error) {
+    console.error('Error updating profile:', error);
+    throw error;
+  }
 };
 

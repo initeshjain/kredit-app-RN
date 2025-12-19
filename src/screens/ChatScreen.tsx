@@ -2,27 +2,26 @@ import React, { useState, useEffect, useRef, FC } from 'react';
 import {
   View,
   Text,
-  FlatList,
-  TextInput,
+  SectionList,
   TouchableOpacity,
   StyleSheet,
   Alert,
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
-  ListRenderItem,
-  Keyboard
+  SectionListRenderItem
 } from 'react-native';
 import {
   getTransactionsBetween,
-  createTransaction,
   updateSmsStatus
 } from '../services/api';
-import { sendTransactionSMS } from '../services/sms';
 import { ITransaction } from '../types';
 import { ChatScreenNavigationProp, ChatScreenRouteProp } from '../types/navigation';
-import { formatCurrency, formatNumber } from '../utils/numberFormatter';
+import { formatNumber } from '../utils/numberFormatter';
 import { useCurrency } from '../contexts/CurrencyContext';
+import { getUserPhone, hasPasscode } from '../utils/storage';
+import { Colors, Spacing, BorderRadius, FontSizes, FontWeights, Shadows } from '../constants/theme';
+import EditIcon from '../components/EditIcon';
 
 interface ChatScreenProps {
   navigation: ChatScreenNavigationProp;
@@ -33,76 +32,152 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
   const { currency, currencySymbol } = useCurrency();
   const { contactName, contactPhone } = route.params;
   const [transactions, setTransactions] = useState<ITransaction[]>([]);
-  const [amount, setAmount] = useState<string>('');
-  const [note, setNote] = useState<string>('');
+  const [groupedTransactions, setGroupedTransactions] = useState<Array<{title: string; data: ITransaction[]}>>([]);
   const [balance, setBalance] = useState<number>(0);
   const [loading, setLoading] = useState<boolean>(true);
-  const [sending, setSending] = useState<boolean>(false);
-  const [keyboardHeight, setKeyboardHeight] = useState<number>(0);
-  const focusedInputRef = useRef<'amount' | 'note' | null>(null);
-  const listRef = useRef<FlatList<ITransaction>>(null);
+  const [userPhone, setUserPhone] = useState<string | null>(null);
+  const listRef = useRef<SectionList<ITransaction>>(null);
 
 
   useEffect(() => {
     navigation.setOptions({ title: contactName });
-    loadTransactions();
-  }, []);
+    const init = async () => {
+      const phone = await getUserPhone();
+      setUserPhone(phone);
+      await loadTransactions();
+    };
+    init();
+  }, [contactName, navigation]);
 
   useEffect(() => {
-    const show = Keyboard.addListener(
-      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
-      e => {
-        const extra = focusedInputRef.current === 'note' ? 80 : 30;
-        setKeyboardHeight(e.endCoordinates.height + extra);
+    const unsubscribe = navigation.addListener('focus', () => {
+      if (userPhone) {
+        loadTransactions();
       }
-    );
-    const hide = Keyboard.addListener(
-      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
-      () => {
-        setKeyboardHeight(0);
-        focusedInputRef.current = null;
+    });
+    return unsubscribe;
+  }, [navigation, userPhone]);
+
+  // Scroll to bottom when groupedTransactions change (after loading or adding new transaction)
+  useEffect(() => {
+    if (groupedTransactions.length > 0 && !loading) {
+      scrollToBottom();
+    }
+  }, [groupedTransactions.length, loading]);
+
+
+  const formatDateHeader = (date: Date): string => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const yesterday = new Date(today);
+    yesterday.setDate(yesterday.getDate() - 1);
+    const dateToCheck = new Date(date);
+    dateToCheck.setHours(0, 0, 0, 0);
+
+    if (dateToCheck.getTime() === today.getTime()) {
+      return 'Today';
+    } else if (dateToCheck.getTime() === yesterday.getTime()) {
+      return 'Yesterday';
+    } else {
+      return dateToCheck.toLocaleDateString('en-IN', {
+        day: 'numeric',
+        month: 'short',
+        year: dateToCheck.getFullYear() !== today.getFullYear() ? 'numeric' : undefined
+      });
+    }
+  };
+
+  const groupTransactionsByDate = (txs: ITransaction[]): Array<{title: string; data: ITransaction[]}> => {
+    const grouped: {[key: string]: ITransaction[]} = {};
+
+    txs.forEach(tx => {
+      const displayDate = new Date(tx.transactionDate);
+      const dateKey = displayDate.toISOString().split('T')[0]; // YYYY-MM-DD
+      
+      if (!grouped[dateKey]) {
+        grouped[dateKey] = [];
       }
-    );
-    return () => {
-      show.remove();
-      hide.remove();
-    };
-  }, []);
+      grouped[dateKey].push(tx);
+    });
+
+    // Convert to array and sort by date (oldest first, newest last - ascending)
+    // Within each date, transactions are already in ascending order from backend
+    return Object.keys(grouped)
+      .sort((a, b) => a.localeCompare(b)) // Sort dates ascending (oldest first)
+      .map(dateKey => ({
+        title: formatDateHeader(new Date(dateKey)),
+        data: grouped[dateKey]
+      }));
+  };
+
+  const scrollToBottom = () => {
+    if (listRef.current && groupedTransactions.length > 0) {
+      // Scroll to the last section (newest transactions)
+      const lastSectionIndex = groupedTransactions.length - 1;
+      const lastItemIndex = groupedTransactions[lastSectionIndex].data.length - 1;
+      
+      setTimeout(() => {
+        try {
+          listRef.current?.scrollToLocation({
+            sectionIndex: lastSectionIndex,
+            itemIndex: lastItemIndex,
+            animated: true,
+            viewOffset: 0,
+            viewPosition: 1 // 1 = bottom of viewport
+          });
+        } catch (error) {
+          // If scrollToLocation fails, try scrolling to the last item
+          console.log('Scroll to location failed, trying alternative method');
+        }
+      }, 300);
+    }
+  };
 
   const loadTransactions = async () => {
     try {
       const data = await getTransactionsBetween(contactPhone);
       setTransactions(data);
+      const grouped = groupTransactionsByDate(data);
+      setGroupedTransactions(grouped);
       calculateBalance(data);
+      
+      // Scroll to bottom after loading transactions
+      setTimeout(() => {
+        scrollToBottom();
+      }, 200);
     } finally {
       setLoading(false);
     }
   };
 
+  // Normalize phone numbers for comparison - extract just the phone number (last 10 digits)
+  const normalizePhoneForComparison = (phone: string | null | undefined): string => {
+    if (!phone) return '';
+    // Remove all non-digit characters
+    let normalized = phone.replace(/\D/g, '');
+    // Remove leading 0 if present
+    if (normalized.startsWith('0')) {
+      normalized = normalized.substring(1);
+    }
+    // Extract last 10 digits (phone number without country code)
+    // This handles cases like: +919876543210 -> 9876543210
+    if (normalized.length > 10) {
+      normalized = normalized.slice(-10);
+    }
+    return normalized;
+  };
+
   const calculateBalance = (txs: ITransaction[]) => {
-    // We need to determine which phone is the authenticated user
-    // We'll use the first transaction to determine this
-    // The authenticated user will be consistent across all transactions
-    if (txs.length === 0) {
+    if (txs.length === 0 || !userPhone) {
       setBalance(0);
       return;
     }
 
-    // Get all unique phones from transactions
-    const phones = new Set<string>();
-    txs.forEach(tx => {
-      phones.add(tx.sender);
-      phones.add(tx.receiver);
-    });
-
-    // The authenticated user's phone should appear in all transactions
-    // We'll determine it by checking which phone appears more consistently
-    // For simplicity, we'll use the first transaction's sender as reference
-    const firstTx = txs[0];
-    const referencePhone = firstTx.sender;
+    const normalizedUserPhone = normalizePhoneForComparison(userPhone);
     
     const bal = txs.reduce((total, tx) => {
-      if (tx.sender === referencePhone) {
+      const normalizedSender = normalizePhoneForComparison(tx.sender || '');
+      if (normalizedSender === normalizedUserPhone) {
         return total + tx.amount; // User sent money (they owe)
       } else {
         return total - tx.amount; // User received money (they are owed)
@@ -111,131 +186,146 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
     setBalance(bal);
   };
 
-  const buildSmsMessage = (
-    isReceive: boolean,
-    amount: number,
-    note: string,
-    balanceAfter: number
-  ): string => {
-    const lines: string[] = [];
-
-    if (isReceive) {
-      lines.push(`${currencySymbol}${formatNumber(amount, 0, currency)} received.`);
-    } else {
-      lines.push(`${currencySymbol}${formatNumber(amount, 0, currency)} sent.`);
-    }
-
-    if (note?.trim()) {
-      lines.push(`Note: ${note.trim()}`);
-    }
-
-    lines.push('');
-
-    const absBal = Math.abs(balanceAfter);
-
-    if (balanceAfter > 0) {
-      lines.push(`Outstanding: ${currencySymbol}${formatNumber(absBal, 0, currency)}`);
-      lines.push(`You owe this amount`);
-    } else if (balanceAfter < 0) {
-      lines.push(`Outstanding: ${currencySymbol}${formatNumber(absBal, 0, currency)}`);
-      lines.push(`You are owed this amount`);
-    } else {
-      lines.push('All dues settled.');
-    }
-
-    return lines.join('\n');
-  };
-
-  const handleSend = async (isReceive: boolean) => {
-    const amountNum = parseFloat(amount);
-    if (!amount || isNaN(amountNum) || amountNum <= 0) {
-      Alert.alert('Error', 'Please enter a valid amount');
-      return;
-    }
-
-    setSending(true);
-
+  const handleEdit = async (transaction: ITransaction) => {
     try {
-      // Note: The backend always uses authenticated user as sender
-      // For "receive" transactions, we can't directly represent "contact sent to user"
-      // So we'll create it as authenticated user sending, but mark it in the note
-      // The balance calculation will handle it correctly
-      // TODO: Add backend support for transaction direction/type
+      const hasPasscodeSet = await hasPasscode();
       
-      const savedTx = await createTransaction(
-        contactPhone,
-        amountNum,
-        (isReceive ? '[Received] ' : '') + (note || ''),
-        new Date()
-      );
-      
-      const updated = await getTransactionsBetween(contactPhone);
-
-      setTransactions(updated);
-      calculateBalance(updated);
-
-      // Calculate new balance
-      // For receive: if user receives, contact sent, so balance should decrease (user owes less)
-      let newBalance = 0;
-      if (updated.length > 0) {
-        const firstTx = updated[0];
-        const referencePhone = firstTx.sender;
-        newBalance = updated.reduce((total, t) => {
-          // Check if this transaction represents a receive (marked in note)
-          const isReceiveTx = t.note?.includes('[Received]');
-          if (t.sender === referencePhone) {
-            // Authenticated user sent - they owe (positive balance)
-            // But if it's marked as receive, invert it
-            return isReceiveTx ? total - t.amount : total + t.amount;
-          } else {
-            // Authenticated user received - they are owed (negative balance)
-            return total - t.amount;
-          }
-        }, 0);
+      if (hasPasscodeSet) {
+                navigation.navigate('Passcode', {
+                  mode: 'verify',
+                  onSuccess: () => {
+                    // Use replace to prevent passcode screen from staying in history
+                    navigation.replace('AddEditTransaction', {
+                      contactName,
+                      contactPhone,
+                      isReceive: false,
+                      transaction: {
+                        _id: transaction._id,
+                        amount: transaction.amount,
+                        note: transaction.note,
+                        transactionDate: transaction.transactionDate
+                      }
+                    });
+                  }
+                });
+    } else {
+        Alert.alert(
+          'Set Passcode',
+          'You need to set a passcode to edit transactions. Would you like to set one now?',
+          [
+            {
+              text: 'Cancel',
+              style: 'cancel'
+            },
+            {
+              text: 'Set Passcode',
+              onPress: () => {
+                navigation.navigate('Passcode', {
+                  mode: 'setup',
+                  onSuccess: async () => {
+                    // After setting passcode, verify it was saved and then navigate
+                    const passcodeSaved = await hasPasscode();
+                    if (passcodeSaved) {
+                      // Use replace to prevent passcode screen from staying in history
+                      navigation.replace('AddEditTransaction', {
+                        contactName,
+                        contactPhone,
+                        isReceive: false,
+                        transaction: {
+                          _id: transaction._id,
+                          amount: transaction.amount,
+                          note: transaction.note,
+                          transactionDate: transaction.transactionDate
+                        }
+                      });
+                    }
+                  }
+                });
+              }
+            }
+          ]
+        );
       }
-
-      const smsText = buildSmsMessage(
-        isReceive,
-        amountNum,
-        note,
-        newBalance
-      );
-
-      try {
-        await sendTransactionSMS(contactPhone, smsText);
-        await updateSmsStatus(savedTx._id, {
-          sent: true,
-          sentAt: new Date()
-        });
-      } catch { }
-
-      setAmount('');
-      setNote('');
-      setTimeout(() => {
-        listRef.current?.scrollToEnd({ animated: true });
-      }, 100);
-    } catch {
-      Alert.alert('Error', 'Failed to create transaction');
-    } finally {
-      setSending(false);
+    } catch (error) {
+      console.error('Error checking passcode:', error);
+      Alert.alert('Error', 'Failed to check passcode status');
     }
   };
 
-  const renderTransaction: ListRenderItem<ITransaction> = ({ item }) => {
-    // Determine if authenticated user sent this transaction
-    // We'll use the first transaction's sender as reference
-    const referencePhone = transactions.length > 0 ? transactions[0].sender : item.sender;
-    const iSent = item.sender === referencePhone;
+  const handleAddTransaction = async (isReceive: boolean) => {
+    navigation.navigate('AddEditTransaction', {
+      contactName,
+      contactPhone,
+      isReceive
+    });
+  };
+
+  const renderTransaction: SectionListRenderItem<ITransaction> = ({ item }) => {
+    // Normalize phone numbers for comparison (handles country code variations)
+    const normalizedSender = normalizePhoneForComparison(item.sender);
+    const normalizedContactPhone = normalizePhoneForComparison(contactPhone);
+    const normalizedUserPhone = normalizePhoneForComparison(userPhone);
+    
+    // If contact is sender, user received (show on left/received side)
+    // If user is sender, user sent (show on right/sent side)
+    const contactIsSender = normalizedSender && normalizedContactPhone && normalizedSender === normalizedContactPhone;
+    const userIsSender = normalizedSender && normalizedUserPhone && normalizedSender === normalizedUserPhone;
+    
+    // Determine which side to show
+    // If user is sender → right side (sent)
+    // If contact is sender → left side (received)
+    const iSent = userIsSender;
+
+    // Use transactionDate (required field)
+    const displayDate = new Date(item.transactionDate);
 
     return (
-      <View style={iSent ? styles.rightBubble : styles.leftBubble}>
+      <View style={iSent ? styles.rightBubbleContainer : styles.leftBubbleContainer}>
+        <View style={iSent ? styles.rightBubbleWrapper : styles.leftBubbleWrapper}>
+          <TouchableOpacity
+            style={iSent ? styles.rightBubble : styles.leftBubble}
+            activeOpacity={0.7}
+          >
+            <View style={styles.bubbleContent}>
+              <View style={styles.amountRow}>
+                <Text style={[
+                  styles.arrow,
+                  iSent ? { color: Colors.white } : { color: Colors.received }
+                ]}>
+                  {iSent ? '↑' : '↓'}
+                </Text>
         <Text style={iSent ? styles.sentAmount : styles.receivedAmount}>
-          {currencySymbol}{formatNumber(item.amount, 0, currency)}
+                  {currencySymbol}{formatNumber(item.amount, 0, currency)}
         </Text>
-        <Text style={styles.note}>{item.note}</Text>
-        <Text style={styles.date}>
-          {new Date(item.date).toLocaleDateString('en-IN')}
+                <Text style={[styles.time, iSent && { color: Colors.white, opacity: 0.8 }]}>
+                  {displayDate.toLocaleTimeString('en-IN', { 
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    hour12: true
+                  })}
         </Text>
+              </View>
+              {item.note ? (
+                <Text style={[styles.note, iSent && { color: Colors.white, opacity: 0.9 }]}>
+                  {item.note}
+                </Text>
+              ) : null}
+            </View>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[
+              styles.editButton,
+              iSent ? styles.editButtonRight : styles.editButtonLeft
+            ]}
+            onPress={() => handleEdit(item)}
+            activeOpacity={0.7}
+          >
+            <EditIcon
+              size={16}
+              color={Colors.textMuted}
+            />
+          </TouchableOpacity>
+        </View>
       </View>
     );
   };
@@ -243,7 +333,7 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#000000" />
+        <ActivityIndicator size="large" color={Colors.loadingIndicator} />
       </View>
     );
   }
@@ -256,22 +346,36 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
       enabled={Platform.OS === 'ios'}
     >
       <View style={styles.header}>
+        <View style={styles.balanceCard}>
+          <Text style={styles.balanceLabel}>Current Balance</Text>
+          <View style={styles.balanceRow}>
         <Text style={[
-          styles.balance,
-          { color: balance > 0 ? 'green' : balance < 0 ? 'red' : 'gray' }
-        ]}>
-          Balance: {currencySymbol}{formatNumber(Math.abs(balance), 0, currency)}
-          {balance > 0 && ' (They owe you)'}
-          {balance < 0 && ' (You owe them)'}
-          {balance === 0 && ' (Settled)'}
+              styles.balanceAmount,
+              { 
+                color: balance > 0 ? Colors.received : balance < 0 ? Colors.sent : Colors.settled 
+              }
+            ]}>
+              {currencySymbol}{formatNumber(Math.abs(balance), 0, currency)}
+            </Text>
+            <Text style={styles.balanceStatus}>
+              {balance > 0 && 'They owe you'}
+              {balance < 0 && 'You owe them'}
+              {balance === 0 && 'All settled'}
         </Text>
+          </View>
+        </View>
       </View>
 
-      <FlatList
+      <SectionList
         ref={listRef}
-        data={transactions}
+        sections={groupedTransactions}
         keyExtractor={(item) => item._id}
         renderItem={renderTransaction}
+        renderSectionHeader={({ section: { title } }) => (
+          <View style={styles.dateHeader}>
+            <Text style={styles.dateHeaderText}>{title}</Text>
+          </View>
+        )}
         style={styles.transactionList}
         contentContainerStyle={styles.transactionListContent}
         keyboardShouldPersistTaps="handled"
@@ -283,73 +387,23 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
         }
       />
 
-      <View style={[styles.inputContainer, { marginBottom: keyboardHeight }]}>
-        <View style={styles.inputRow}>
-          <TextInput
-            style={styles.amountInput}
-            placeholder="Amount"
-            placeholderTextColor="#999999"
-            keyboardType="numeric"
-            value={amount}
-            onChangeText={setAmount}
-            editable={!sending}
-            onFocus={() => {
-              focusedInputRef.current = 'amount';
-            }}
-            onBlur={() => {
-              // Keep ref value until keyboard closes
-            }}
-          />
-          <TextInput
-            style={styles.noteInput}
-            placeholder="Note"
-            placeholderTextColor="#999999"
-            value={note}
-            onChangeText={setNote}
-            editable={!sending}
-            multiline={true}
-            onFocus={() => {
-              focusedInputRef.current = 'note';
-            }}
-            onBlur={() => {
-              focusedInputRef.current = null;
-            }}
-          />
-        </View>
-        <View style={styles.buttonRow}>
+      <View style={styles.buttonContainer}>
           <TouchableOpacity
-            style={[
-              styles.receiveButton,
-              sending && styles.buttonDisabled
-            ]}
-            onPress={() => handleSend(true)}
-            disabled={sending}
-          >
-            {sending ? (
-              <ActivityIndicator color="#FFFFFF" />
-            ) : (
+          style={styles.receiveButton}
+          onPress={() => handleAddTransaction(true)}
+        >
               <Text style={styles.receiveButtonText}>
                 ↓ Receive
               </Text>
-            )}
           </TouchableOpacity>
           <TouchableOpacity
-            style={[
-              styles.sendButton,
-              sending && styles.buttonDisabled
-            ]}
-            onPress={() => handleSend(false)}
-            disabled={sending}
-          >
-            {sending ? (
-              <ActivityIndicator color="#FFFFFF" />
-            ) : (
+          style={styles.sendButton}
+          onPress={() => handleAddTransaction(false)}
+        >
               <Text style={styles.sendButtonText}>
                 ↑ Send
               </Text>
-            )}
           </TouchableOpacity>
-        </View>
       </View>
     </KeyboardAvoidingView>
   );
@@ -358,82 +412,164 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#fffdf5'
+    backgroundColor: Colors.background
   },
   loadingContainer: {
     flex: 1,
     justifyContent: 'center',
-    alignItems: 'center'
+    alignItems: 'center',
+    backgroundColor: Colors.background
   },
   header: {
-    padding: 15,
+    padding: Spacing.lg,
+    backgroundColor: Colors.surface,
     borderBottomWidth: 1,
-    borderColor: '#e0e0e0',
+    borderBottomColor: Colors.border,
+    ...Shadows.sm
   },
-  contactName: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#000000'
+  balanceCard: {
+    backgroundColor: Colors.surface,
+    padding: Spacing.lg,
+    borderRadius: BorderRadius.lg,
+    alignItems: 'center',
+    ...Shadows.sm
   },
-  balance: {
-    fontSize: 14,
-    marginTop: 5,
-    color: '#000000'
+  balanceLabel: {
+    fontSize: FontSizes.sm,
+    color: Colors.textMuted,
+    marginBottom: Spacing.xs,
+    fontWeight: FontWeights.medium
+  },
+  balanceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexWrap: 'wrap',
+    gap: Spacing.sm
+  },
+  balanceAmount: {
+    fontSize: FontSizes.xxxl,
+    fontWeight: FontWeights.bold
+  },
+  balanceStatus: {
+    fontSize: FontSizes.sm,
+    color: Colors.textMuted,
+    fontWeight: FontWeights.medium
   },
   transactionList: {
     flex: 1,
-    flexGrow: 1
+    flexGrow: 1,
+    backgroundColor: Colors.background
   },
   transactionListContent: {
-    padding: 10,
-    paddingBottom: 20,
+    padding: Spacing.md,
+    paddingBottom: Spacing.xl,
     flexGrow: 1
   },
+  rightBubbleContainer: {
+    alignItems: 'flex-end',
+    marginBottom: Spacing.sm,
+    paddingRight: Spacing.xs
+  },
+  leftBubbleContainer: {
+    alignItems: 'flex-start',
+    marginBottom: Spacing.sm,
+    paddingLeft: Spacing.xs
+  },
+  rightBubbleWrapper: {
+    position: 'relative',
+    maxWidth: '80%'
+  },
+  leftBubbleWrapper: {
+    position: 'relative',
+    maxWidth: '80%'
+  },
   rightBubble: {
-    alignSelf: 'flex-end',
-    backgroundColor: '#FFFFFF',
-    padding: 12,
-    borderRadius: 8,
-    marginVertical: 5,
-    maxWidth: '75%',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.2,
-    shadowRadius: 1,
-    elevation: 2
+    backgroundColor: Colors.primary,
+    borderTopRightRadius: BorderRadius.sm,
+    borderTopLeftRadius: BorderRadius.lg,
+    borderBottomLeftRadius: BorderRadius.lg,
+    borderBottomRightRadius: BorderRadius.lg,
+    ...Shadows.sm
   },
   leftBubble: {
-    alignSelf: 'flex-start',
-    backgroundColor: '#FFFFFF',
-    padding: 12,
-    borderRadius: 8,
-    marginVertical: 5,
-    maxWidth: '75%',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.2,
-    shadowRadius: 1,
-    elevation: 2
+    backgroundColor: Colors.surface,
+    borderTopLeftRadius: BorderRadius.sm,
+    borderTopRightRadius: BorderRadius.lg,
+    borderBottomLeftRadius: BorderRadius.lg,
+    borderBottomRightRadius: BorderRadius.lg,
+    ...Shadows.sm
+  },
+  bubbleContent: {
+    padding: Spacing.md,
+  },
+  rightBubbleContent: {
+    // Additional styling for right bubble if needed
+  },
+  amountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: Spacing.xs
+  },
+  arrow: {
+    fontSize: FontSizes.lg,
+    fontWeight: FontWeights.bold,
+    marginRight: Spacing.xs
   },
   sentAmount: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#d32f2f'
+    fontSize: FontSizes.xxl,
+    fontWeight: FontWeights.bold,
+    color: Colors.white,
+    marginRight: Spacing.sm
   },
   receivedAmount: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#388e3c'
+    fontSize: FontSizes.xxl,
+    fontWeight: FontWeights.bold,
+    color: Colors.received,
+    marginRight: Spacing.sm
   },
   note: {
-    fontSize: 14,
-    marginTop: 5,
-    color: '#000'
+    fontSize: FontSizes.md,
+    marginTop: Spacing.xs,
+    color: Colors.textDark,
+    lineHeight: 20
   },
-  date: {
-    fontSize: 11,
-    color: '#666',
-    marginTop: 5
+  time: {
+    fontSize: FontSizes.xs,
+    color: Colors.textMuted,
+    opacity: 0.7
+  },
+  dateHeader: {
+    alignItems: 'center',
+    marginVertical: Spacing.md,
+    paddingHorizontal: Spacing.lg
+  },
+  dateHeaderText: {
+    fontSize: FontSizes.xs,
+    color: Colors.textMuted,
+    backgroundColor: 'rgba(0, 0, 0, 0.05)',
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.xs,
+    borderRadius: BorderRadius.round,
+    fontWeight: FontWeights.medium,
+    overflow: 'hidden'
+  },
+  editButton: {
+    position: 'absolute',
+    top: -Spacing.xs,
+    padding: Spacing.xs,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: Colors.background,
+    borderRadius: BorderRadius.round,
+    ...Shadows.sm,
+    zIndex: 10
+  },
+  editButtonRight: {
+    left: -Spacing.md,
+  },
+  editButtonLeft: {
+    right: -Spacing.md,
   },
   emptyContainer: {
     flex: 1,
@@ -442,83 +578,52 @@ const styles = StyleSheet.create({
     paddingTop: 50
   },
   emptyText: {
-    fontSize: 16,
-    color: '#999'
+    fontSize: FontSizes.lg,
+    color: Colors.textMuted,
+    fontWeight: FontWeights.medium
   },
-  inputContainer: {
-    padding: 10,
-    paddingBottom: Platform.OS === 'android' ? 25 : 15,
-    backgroundColor: '#fffdf5',
+  buttonContainer: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+    padding: Spacing.md,
+    backgroundColor: Colors.surface,
     borderTopWidth: 1,
-    borderColor: '#ddd',
-    position: 'relative'
-  },
-  inputRow: {
-    flexDirection: 'row',
-    marginBottom: 8,
-    alignItems: 'center'
-  },
-  amountInput: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: '#ddd',
-    borderRadius: 8,
-    paddingHorizontal: 15,
-    paddingVertical: 12,
-    marginRight: 5,
-    backgroundColor: '#FFFFFF',
-    color: '#000000',
-    fontSize: 16,
-    minHeight: 44
-  },
-  noteInput: {
-    flex: 2,
-    borderWidth: 1,
-    borderColor: '#ddd',
-    borderRadius: 8,
-    paddingHorizontal: 15,
-    paddingVertical: 12,
-    marginRight: 5,
-    backgroundColor: '#FFFFFF',
-    color: '#000000',
-    fontSize: 16,
-    minHeight: 44
-  },
-  buttonRow: {
-    flexDirection: 'row',
-    gap: 8
+    borderTopColor: Colors.border,
+    ...Shadows.sm
   },
   sendButton: {
     flex: 1,
-    backgroundColor: '#d32f2f',
-    paddingVertical: 12,
+    backgroundColor: Colors.buttonDanger,
+    paddingVertical: Spacing.md,
     justifyContent: 'center',
     alignItems: 'center',
-    borderRadius: 8,
-    minHeight: 44
+    borderRadius: BorderRadius.md,
+    minHeight: 44,
+    ...Shadows.sm
   },
   receiveButton: {
     flex: 1,
-    backgroundColor: '#388e3c',
-    paddingVertical: 12,
+    backgroundColor: Colors.buttonSuccess,
+    paddingVertical: Spacing.md,
     justifyContent: 'center',
     alignItems: 'center',
-    borderRadius: 8,
-    minHeight: 44
+    borderRadius: BorderRadius.md,
+    minHeight: 44,
+    ...Shadows.sm
   },
   buttonDisabled: {
-    backgroundColor: '#aaa',
+    backgroundColor: Colors.buttonDisabled,
     opacity: 0.6
   },
   sendButtonText: {
-    color: '#FFFFFF',
-    fontWeight: 'bold',
-    fontSize: 14
+    color: Colors.white,
+    fontWeight: FontWeights.bold,
+    fontSize: FontSizes.md
   },
   receiveButtonText: {
-    color: '#FFFFFF',
-    fontWeight: 'bold',
-    fontSize: 14
+    color: Colors.white,
+    fontWeight: FontWeights.bold,
+    fontSize: FontSizes.md
   }
 });
 

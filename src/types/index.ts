@@ -3,7 +3,7 @@ export interface ITransaction {
     sender: string;
     receiver: string;
     amount: number;
-    date: string;
+    transactionDate: string;
     note: string;
     smsStatus: {
       sent: boolean;
@@ -24,7 +24,13 @@ export interface ITransaction {
     sender: string;
     receiver: string;
     amount: number;
-    date?: Date;
+    transactionDate: Date;
+    note?: string;
+  }
+
+  export interface IUpdateTransactionDTO {
+    amount?: number;
+    transactionDate?: Date;
     note?: string;
   }
   

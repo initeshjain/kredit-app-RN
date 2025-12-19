@@ -1,34 +1,83 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createStackNavigator } from '@react-navigation/stack';
-import { View, ActivityIndicator, StyleSheet } from 'react-native';
+import { View, ActivityIndicator, StyleSheet, StatusBar, Platform, AppState, AppStateStatus } from 'react-native';
+import mobileAds from 'react-native-google-mobile-ads';
+import { Colors } from './src/constants/theme';
 import DashboardScreen from './src/screens/DashboardScreen';
 import ContactListScreen from './src/screens/ContactListScreen';
 import ChatScreen from './src/screens/ChatScreen';
 import LoginScreen from './src/screens/LoginScreen';
 import OTPScreen from './src/screens/OTPScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
-import { isAuthenticated } from './src/utils/storage';
+import AddEditTransactionScreen from './src/screens/AddEditTransactionScreen';
+import PasscodeScreen from './src/screens/PasscodeScreen';
+import BiometricAuthScreen from './src/screens/BiometricAuthScreen';
+import EditProfileScreen from './src/screens/EditProfileScreen';
+import { isAuthenticated, getBiometricEnabled } from './src/utils/storage';
 import { RootStackParamList } from './src/types/navigation';
 import { CurrencyProvider } from './src/contexts/CurrencyContext';
 
 const Stack = createStackNavigator<RootStackParamList>();
 
-type AuthState = 'checking' | 'login' | 'otp' | 'authenticated';
+type AuthState = 'checking' | 'login' | 'otp' | 'biometric' | 'authenticated';
 
 const App: React.FC = () => {
   const [authState, setAuthState] = useState<AuthState>('checking');
   const [otpPhone, setOtpPhone] = useState<string>('');
   const [otpEmail, setOtpEmail] = useState<string>('');
+  const appState = useRef(AppState.currentState);
+  const [biometricRequired, setBiometricRequired] = useState<boolean>(false);
 
   useEffect(() => {
     checkAuth();
+    
+    mobileAds()
+      .initialize()
+      .then(adapterStatuses => {
+        console.log('Google Mobile Ads initialized', adapterStatuses);
+      })
+      .catch(error => {
+        console.error('Failed to initialize Google Mobile Ads', error);
+      });
+    
+    const subscription = AppState.addEventListener('change', handleAppStateChange);
+    
+    return () => {
+      subscription.remove();
+    };
   }, []);
+
+  const handleAppStateChange = async (nextAppState: AppStateStatus) => {
+    if (
+      appState.current.match(/inactive|background/) &&
+      nextAppState === 'active' &&
+      authState === 'authenticated'
+    ) {
+      // App has come to the foreground, check if biometric is required
+      const biometricEnabled = await getBiometricEnabled();
+      if (biometricEnabled) {
+        setBiometricRequired(true);
+        setAuthState('biometric');
+      }
+    }
+    appState.current = nextAppState;
+  };
 
   const checkAuth = async (): Promise<void> => {
     try {
       const authenticated = await isAuthenticated();
-      setAuthState(authenticated ? 'authenticated' : 'login');
+      if (authenticated) {
+        const biometricEnabled = await getBiometricEnabled();
+        if (biometricEnabled) {
+          setBiometricRequired(true);
+          setAuthState('biometric');
+        } else {
+          setAuthState('authenticated');
+        }
+      } else {
+        setAuthState('login');
+      }
     } catch (error) {
       console.error('Error checking auth:', error);
       setAuthState('login');
@@ -54,41 +103,76 @@ const App: React.FC = () => {
     setOtpEmail('');
   };
 
+  const handleBiometricSuccess = (): void => {
+    setBiometricRequired(false);
+    setAuthState('authenticated');
+  };
+
+  const handleBiometricCancel = (): void => {
+    // If user cancels biometric, they can't access the app
+    // Keep showing biometric screen or log them out
+    // For now, we'll keep showing it
+  };
+
   if (authState === 'checking') {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#ffcd1c" />
-      </View>
+      <>
+        <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color={Colors.loadingIndicator} />
+        </View>
+      </>
     );
   }
 
   if (authState === 'login') {
-    return <LoginScreen onOTPSent={handleOTPSent} />;
+    return (
+      <>
+        <StatusBar barStyle="dark-content" backgroundColor={Colors.background} />
+        <LoginScreen onOTPSent={handleOTPSent} />
+      </>
+    );
   }
 
   if (authState === 'otp') {
     return (
-      <OTPScreen
-        phone={otpPhone}
-        email={otpEmail}
-        onVerified={handleOTPVerified}
-        onBack={handleBackToLogin}
-      />
+      <>
+        <StatusBar barStyle="dark-content" backgroundColor={Colors.background} />
+        <OTPScreen
+          phone={otpPhone}
+          email={otpEmail}
+          onVerified={handleOTPVerified}
+          onBack={handleBackToLogin}
+        />
+      </>
+    );
+  }
+
+  if (authState === 'biometric') {
+    return (
+      <>
+        <StatusBar barStyle="dark-content" backgroundColor={Colors.background} />
+        <BiometricAuthScreen
+          onSuccess={handleBiometricSuccess}
+          onCancel={handleBiometricCancel}
+        />
+      </>
     );
   }
 
   return (
     <CurrencyProvider>
+      <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
       <NavigationContainer
         theme={{
           dark: false,
           colors: {
-            primary: '#ffcd1c',
-            background: '#fffdf5',
-            card: '#fffdf5',
-            text: '#000000',
-            border: '#e0e0e0',
-            notification: '#ffcd1c',
+            primary: Colors.primary,
+            background: Colors.background,
+            card: Colors.card,
+            text: Colors.textDark,
+            border: Colors.border,
+            notification: Colors.info,
           },
           fonts: {
             regular: {
@@ -114,19 +198,30 @@ const App: React.FC = () => {
           initialRouteName="Dashboard"
           screenOptions={{
             headerStyle: {
-              backgroundColor: '#ffcd1c',
+              backgroundColor: Colors.headerBackground,
+              elevation: 0,
+              shadowOpacity: 0,
             },
-            headerTintColor: '#000000',
+            headerShadowVisible: false,
+            headerTintColor: Colors.headerText,
             headerTitleStyle: {
               fontWeight: 'bold',
-              color: '#000000',
+              color: Colors.headerText,
             },
           }}
         >
           <Stack.Screen 
             name="Dashboard" 
             component={DashboardScreen}
-            options={{ title: 'Kredit' }}
+            options={{ 
+              title: 'KREDIT',
+              headerTitleStyle: {
+                fontWeight: '900',
+                fontSize: 24,
+                letterSpacing: 1.5,
+                color: Colors.headerText,
+              },
+            }}
           />
           <Stack.Screen 
             name="Contacts" 
@@ -142,6 +237,21 @@ const App: React.FC = () => {
             component={SettingsScreen}
             options={{ title: 'Settings' }}
           />
+          <Stack.Screen 
+            name="AddEditTransaction" 
+            component={AddEditTransactionScreen}
+            options={{ title: 'Transaction' }}
+          />
+          <Stack.Screen 
+            name="Passcode" 
+            component={PasscodeScreen}
+            options={{ title: 'Passcode', presentation: 'modal' }}
+          />
+          <Stack.Screen 
+            name="EditProfile" 
+            component={EditProfileScreen}
+            options={{ title: 'Edit Profile' }}
+          />
         </Stack.Navigator>
       </NavigationContainer>
     </CurrencyProvider>
@@ -153,7 +263,7 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#fffdf5',
+    backgroundColor: Colors.primary,
   },
 });
 

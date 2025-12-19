@@ -1,9 +1,14 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import axios from 'axios';
+import { ENDPOINTS } from '../config';
 
 const USER_PHONE_KEY = '@kredit_user_phone';
 const ACCESS_TOKEN_KEY = '@kredit_access_token';
 const REFRESH_TOKEN_KEY = '@kredit_refresh_token';
 const CURRENCY_KEY = '@kredit_currency';
+const PASSCODE_KEY = '@kredit_passcode';
+const BIOMETRIC_ENABLED_KEY = '@kredit_biometric_enabled';
+const AD_SHOWN_KEY = '@kredit_ad_shown';
 
 // Token management
 export const getAccessToken = async (): Promise<string | null> => {
@@ -47,7 +52,28 @@ export const clearTokens = async (): Promise<void> => {
 
 export const isAuthenticated = async (): Promise<boolean> => {
   const token = await getAccessToken();
-  return token !== null;
+  if (!token) {
+    return false;
+  }
+  
+  // Verify user exists in database by calling backend
+  try {
+    const response = await axios.get(ENDPOINTS.VERIFY_USER, {
+      headers: {
+        Authorization: `Bearer ${token}`
+      },
+      timeout: 5000 // 5 second timeout
+    });
+    
+    return response.data?.valid === true;
+  } catch (error: any) {
+    // If verification fails (401, 404, etc.), user doesn't exist or token is invalid
+    console.error('User verification failed:', error.response?.status, error.message);
+    // Clear invalid tokens
+    await clearTokens();
+    await clearUserPhone();
+    return false;
+  }
 };
 
 // User phone management (kept for backward compatibility)
@@ -118,6 +144,80 @@ export const setCurrency = async (currency: Currency): Promise<boolean> => {
     return true;
   } catch (error) {
     console.error('Error setting currency:', error);
+    return false;
+  }
+};
+
+// Passcode management
+export const getPasscode = async (): Promise<string | null> => {
+  try {
+    return await AsyncStorage.getItem(PASSCODE_KEY);
+  } catch (error) {
+    console.error('Error getting passcode:', error);
+    return null;
+  }
+};
+
+export const setPasscode = async (passcode: string): Promise<boolean> => {
+  try {
+    await AsyncStorage.setItem(PASSCODE_KEY, passcode);
+    return true;
+  } catch (error) {
+    console.error('Error setting passcode:', error);
+    return false;
+  }
+};
+
+export const clearPasscode = async (): Promise<void> => {
+  try {
+    await AsyncStorage.removeItem(PASSCODE_KEY);
+  } catch (error) {
+    console.error('Error clearing passcode:', error);
+  }
+};
+
+export const hasPasscode = async (): Promise<boolean> => {
+  const passcode = await getPasscode();
+  return passcode !== null && passcode.length > 0;
+};
+
+// Biometric authentication management
+export const getBiometricEnabled = async (): Promise<boolean> => {
+  try {
+    const enabled = await AsyncStorage.getItem(BIOMETRIC_ENABLED_KEY);
+    return enabled === 'true';
+  } catch (error) {
+    console.error('Error getting biometric enabled:', error);
+    return false;
+  }
+};
+
+export const setBiometricEnabled = async (enabled: boolean): Promise<boolean> => {
+  try {
+    await AsyncStorage.setItem(BIOMETRIC_ENABLED_KEY, enabled.toString());
+    return true;
+  } catch (error) {
+    console.error('Error setting biometric enabled:', error);
+    return false;
+  }
+};
+
+export const hasAdBeenShown = async (): Promise<boolean> => {
+  try {
+    const value = await AsyncStorage.getItem(AD_SHOWN_KEY);
+    return value === 'true';
+  } catch (error) {
+    console.error('Error checking ad shown status:', error);
+    return false;
+  }
+};
+
+export const setAdShown = async (): Promise<boolean> => {
+  try {
+    await AsyncStorage.setItem(AD_SHOWN_KEY, 'true');
+    return true;
+  } catch (error) {
+    console.error('Error setting ad shown status:', error);
     return false;
   }
 };

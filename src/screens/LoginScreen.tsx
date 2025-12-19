@@ -5,25 +5,25 @@ import {
   TextInput,
   TouchableOpacity,
   StyleSheet,
-  Alert,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView
+  Alert
 } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { requestOTP } from '../services/auth';
+import { Colors, Spacing, BorderRadius, FontSizes, FontWeights } from '../constants/theme';
 
 interface LoginScreenProps {
   onOTPSent: (phone: string, email: string) => void;
 }
 
 const LoginScreen: FC<LoginScreenProps> = ({ onOTPSent }) => {
+  const [countryCode, setCountryCode] = useState<string>('+91');
   const [phone, setPhone] = useState<string>('');
   const [email, setEmail] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
 
   const validatePhone = (phoneNumber: string): boolean => {
-    // Basic validation: should start with + and have at least 10 digits
-    const phoneRegex = /^\+[1-9]\d{9,14}$/;
+    // Basic validation: should have 10 digits
+    const phoneRegex = /^\d{10}$/;
     return phoneRegex.test(phoneNumber);
   };
 
@@ -34,10 +34,16 @@ const LoginScreen: FC<LoginScreenProps> = ({ onOTPSent }) => {
 
   const handleSubmit = async (): Promise<void> => {
     const trimmedPhone = phone.trim();
+    const trimmedCountryCode = countryCode.trim();
     const trimmedEmail = email.trim().toLowerCase();
     
     if (!trimmedPhone) {
       Alert.alert('Error', 'Please enter your mobile number');
+      return;
+    }
+
+    if (!trimmedCountryCode) {
+      Alert.alert('Error', 'Please enter country code');
       return;
     }
 
@@ -49,7 +55,7 @@ const LoginScreen: FC<LoginScreenProps> = ({ onOTPSent }) => {
     if (!validatePhone(trimmedPhone)) {
       Alert.alert(
         'Invalid Format',
-        'Please enter a valid mobile number starting with + (e.g., +919876543210)'
+        'Please enter a valid 10-digit mobile number'
       );
       return;
     }
@@ -59,10 +65,13 @@ const LoginScreen: FC<LoginScreenProps> = ({ onOTPSent }) => {
       return;
     }
 
+    // Combine country code and phone
+    const fullPhone = trimmedCountryCode + trimmedPhone;
+
     setLoading(true);
     try {
-      await requestOTP(trimmedPhone, trimmedEmail);
-      onOTPSent(trimmedPhone, trimmedEmail);
+      await requestOTP(fullPhone, trimmedEmail);
+      onOTPSent(fullPhone, trimmedEmail);
     } catch (error: any) {
       Alert.alert('Error', error.response?.data?.error || 'Failed to send OTP. Please try again.');
     } finally {
@@ -71,78 +80,95 @@ const LoginScreen: FC<LoginScreenProps> = ({ onOTPSent }) => {
   };
 
   return (
-    <KeyboardAvoidingView
+    <KeyboardAwareScrollView
       style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
+      contentContainerStyle={styles.scrollContent}
+      keyboardShouldPersistTaps="handled"
+      enableOnAndroid={true}
+      enableAutomaticScroll={true}
+      extraScrollHeight={20}
+      showsVerticalScrollIndicator={false}
     >
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-      >
-        <View style={styles.content}>
-          <Text style={styles.title}>Welcome to Kredit</Text>
-          <Text style={styles.subtitle}>
-            Please enter your mobile number and email to get started
-          </Text>
+      <View style={styles.content}>
+        <Text style={styles.title}>Welcome to Kredit</Text>
+        <Text style={styles.subtitle}>
+          Please enter your mobile number and email to get started
+        </Text>
 
-          <View style={styles.inputContainer}>
-            <Text style={styles.label}>Mobile Number</Text>
+        <View style={styles.inputContainer}>
+          <Text style={styles.label}>Mobile Number</Text>
+          <View style={styles.phoneRow}>
             <TextInput
-              style={styles.input}
-              placeholder="Enter mobile number (e.g., +919876543210)"
-              placeholderTextColor="#999999"
+              style={[styles.input, styles.countryCodeInput]}
+              placeholder="+91"
+              placeholderTextColor={Colors.textLight}
+              value={countryCode}
+              onChangeText={setCountryCode}
+              keyboardType="phone-pad"
+              editable={!loading}
+              returnKeyType="next"
+            />
+            <TextInput
+              style={[styles.input, styles.phoneInput]}
+              placeholder="9876543210"
+              placeholderTextColor={Colors.textLight}
               value={phone}
               onChangeText={setPhone}
               keyboardType="phone-pad"
               autoFocus={true}
               editable={!loading}
+              maxLength={10}
+              returnKeyType="next"
             />
           </View>
-
-          <View style={styles.inputContainer}>
-            <Text style={styles.label}>Email Address</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Enter your email (e.g., user@example.com)"
-              placeholderTextColor="#999999"
-              value={email}
-              onChangeText={setEmail}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoCorrect={false}
-              editable={!loading}
-            />
-          </View>
-
-          <TouchableOpacity
-            style={[styles.button, loading && styles.buttonDisabled]}
-            onPress={handleSubmit}
-            disabled={loading}
-          >
-            <Text style={styles.buttonText}>
-              {loading ? 'Sending OTP...' : 'Send OTP'}
-            </Text>
-          </TouchableOpacity>
-
-          <Text style={styles.hint}>
-            Made with ❤️ by Nitesh <Text style={styles.author}>@initeshjain</Text>
-          </Text>
         </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+
+        <View style={styles.inputContainer}>
+          <Text style={styles.label}>Email Address</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="Enter your email (e.g., user@example.com)"
+            placeholderTextColor={Colors.textLight}
+            value={email}
+            onChangeText={setEmail}
+            keyboardType="email-address"
+            autoCapitalize="none"
+            autoCorrect={false}
+            editable={!loading}
+            returnKeyType="done"
+            blurOnSubmit={true}
+          />
+        </View>
+
+        <TouchableOpacity
+          style={[styles.button, loading && styles.buttonDisabled]}
+          onPress={handleSubmit}
+          disabled={loading}
+        >
+          <Text style={styles.buttonText}>
+            {loading ? 'Sending OTP...' : 'Send OTP'}
+          </Text>
+        </TouchableOpacity>
+
+        <Text style={styles.hint}>
+          Made with ❤️ by Nitesh <Text style={styles.author}>@initeshjain</Text>
+        </Text>
+      </View>
+    </KeyboardAwareScrollView>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#fffdf5',
+    backgroundColor: Colors.background,
   },
   scrollContent: {
     flexGrow: 1,
     justifyContent: 'center',
-    padding: 20,
+    padding: Spacing.xl,
+    paddingBottom: Spacing.xxxl,
+    backgroundColor: Colors.background,
   },
   content: {
     width: '100%',
@@ -150,15 +176,15 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   title: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    color: '#000000',
+    fontSize: FontSizes.xxxl,
+    fontWeight: FontWeights.bold,
+    color: Colors.textDark,
     textAlign: 'center',
     marginBottom: 10,
   },
   subtitle: {
-    fontSize: 16,
-    color: '#666666',
+    fontSize: FontSizes.lg,
+    color: Colors.textMuted,
     textAlign: 'center',
     marginBottom: 30,
   },
@@ -166,43 +192,54 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   label: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#333333',
-    marginBottom: 8,
+    fontSize: FontSizes.md,
+    fontWeight: FontWeights.semibold,
+    color: Colors.textDark,
+    marginBottom: Spacing.sm,
   },
   input: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: Colors.surface,
     borderWidth: 1,
-    borderColor: '#ddd',
-    borderRadius: 10,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.md,
     padding: 15,
-    fontSize: 16,
-    color: '#000000',
+    fontSize: FontSizes.lg,
+    color: Colors.textDark,
+  },
+  phoneRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  countryCodeInput: {
+    flex: 0.3,
+    textAlign: 'center',
+  },
+  phoneInput: {
+    flex: 0.7,
   },
   button: {
-    backgroundColor: '#ffcd1c',
+    backgroundColor: Colors.buttonPrimary,
     padding: 15,
-    borderRadius: 10,
+    borderRadius: BorderRadius.md,
     alignItems: 'center',
-    marginBottom: 20,
+    marginBottom: Spacing.xl,
   },
   buttonDisabled: {
-    backgroundColor: '#aaa',
+    backgroundColor: Colors.buttonDisabled,
   },
   buttonText: {
-    color: '#000000',
-    fontSize: 16,
-    fontWeight: 'bold',
+    color: Colors.white,
+    fontSize: FontSizes.lg,
+    fontWeight: FontWeights.bold,
   },
   hint: {
-    fontSize: 12,
-    color: '#999999',
+    fontSize: FontSizes.sm,
+    color: Colors.textMuted,
     textAlign: 'center',
   },
   author: {
-    color: '#000000',
-    fontWeight: 'bold',
+    color: Colors.textDark,
+    fontWeight: FontWeights.bold,
   },
 });
 

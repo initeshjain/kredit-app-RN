@@ -82,7 +82,7 @@ const ContactListScreen: FC<ContactListScreenProps> = ({ navigation }) => {
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#000000" />
+        <ActivityIndicator size="large" color="#3B82F6" />
         <Text style={styles.loadingText}>Loading contacts...</Text>
       </View>
     );
@@ -94,7 +94,7 @@ const ContactListScreen: FC<ContactListScreenProps> = ({ navigation }) => {
         <TextInput
           style={styles.searchInput}
           placeholder="Search contacts..."
-          placeholderTextColor="#999999"
+          placeholderTextColor="#94a3b8"
           value={searchQuery}
           onChangeText={handleSearch}
         />
@@ -104,6 +104,7 @@ const ContactListScreen: FC<ContactListScreenProps> = ({ navigation }) => {
         data={filteredContacts}
         keyExtractor={(item) => item.id}
         renderItem={renderContact}
+        contentContainerStyle={styles.listContent}
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
             <Text style={styles.emptyText}>No contacts found</Text>
@@ -117,7 +118,7 @@ const ContactListScreen: FC<ContactListScreenProps> = ({ navigation }) => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#fffdf5'
+    backgroundColor: '#f2f4f7'
   },
   loadingContainer: {
     flex: 1,
@@ -127,27 +128,31 @@ const styles = StyleSheet.create({
   loadingText: {
     marginTop: 10,
     fontSize: 16,
-    color: '#000000'
+    color: '#020617'
   },
   searchContainer: {
-    padding: 10,
-    backgroundColor: '#fffdf5',
-    borderBottomWidth: 1,
-    borderColor: '#e0e0e0',
+    padding: 16,
+    backgroundColor: '#f2f4f7',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8
   },
   searchInput: {
     backgroundColor: '#FFFFFF',
-    padding: 12,
-    borderRadius: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 12,
     fontSize: 16,
-    color: '#000000',
-    flex: 1
+    color: '#020617',
+    flex: 1,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 2
   },
   pingButton: {
-    backgroundColor: '#ffcd1c',
+    backgroundColor: '#3B82F6',
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 6,
@@ -156,26 +161,35 @@ const styles = StyleSheet.create({
     justifyContent: 'center'
   },
   pingButtonText: {
-    color: '#000000',
+    color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '600'
   },
   contactItem: {
     flexDirection: 'row',
-    padding: 15,
-    backgroundColor: '#fffdf5',
-    borderBottomWidth: 1,
-    borderColor: '#e0e0e0',
-    alignItems: 'center'
+    padding: 16,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    alignItems: 'center',
+    marginHorizontal: 16,
+    marginVertical: 6,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 2
+  },
+  listContent: {
+    paddingVertical: 8
   },
   avatarContainer: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    backgroundColor: '#ffcd1c',
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: '#3B82F6',
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 15
+    marginRight: 16
   },
   avatarText: {
     color: '#FFFFFF',
@@ -188,11 +202,11 @@ const styles = StyleSheet.create({
   contactName: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#000'
+    color: '#020617'
   },
   contactPhone: {
-    fontSize: 14,
-    color: '#000000',
+    fontSize: 13,
+    color: '#475569',
     marginTop: 4
   },
   emptyContainer: {
@@ -201,7 +215,7 @@ const styles = StyleSheet.create({
   },
   emptyText: {
     fontSize: 16,
-    color: '#000000'
+    color: '#020617'
   }
 });
 
