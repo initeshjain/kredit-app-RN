@@ -175,3 +175,6 @@ export const getDashboard = async (): Promise<IDashboardResponse> => {
     throw error;
   }
 };
+
+// Export apiClient so it can be used in other files (e.g., storage.ts for isAuthenticated)
+export { apiClient };
