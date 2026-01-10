@@ -22,6 +22,13 @@ import { useCurrency } from '../contexts/CurrencyContext';
 import { getUserPhone, hasPasscode } from '../utils/storage';
 import { Colors, Spacing, BorderRadius, FontSizes, FontWeights, Shadows } from '../constants/theme';
 import EditIcon from '../components/EditIcon';
+import {
+  getStoredTransactions,
+  storeTransactions,
+  addTransactionToStorage,
+  updateTransactionInStorage
+} from '../services/localStorage';
+import { isOnline } from '../services/offlineSync';
 
 interface ChatScreenProps {
   navigation: ChatScreenNavigationProp;
@@ -35,8 +42,13 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
   const [groupedTransactions, setGroupedTransactions] = useState<Array<{title: string; data: ITransaction[]}>>([]);
   const [balance, setBalance] = useState<number>(0);
   const [loading, setLoading] = useState<boolean>(true);
+  const [loadingMore, setLoadingMore] = useState<boolean>(false);
+  const [hasMore, setHasMore] = useState<boolean>(true);
+  const [isOffline, setIsOffline] = useState<boolean>(false);
   const [userPhone, setUserPhone] = useState<string | null>(null);
   const listRef = useRef<SectionList<ITransaction>>(null);
+  const skipRef = useRef<number>(0);
+  const initialLoadRef = useRef<boolean>(true);
 
 
   useEffect(() => {
@@ -44,7 +56,9 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
     const init = async () => {
       const phone = await getUserPhone();
       setUserPhone(phone);
-      await loadTransactions();
+      if (phone) {
+        await loadTransactions(phone, true);
+      }
     };
     init();
   }, [contactName, navigation]);
@@ -52,16 +66,22 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
   useEffect(() => {
     const unsubscribe = navigation.addListener('focus', () => {
       if (userPhone) {
-        loadTransactions();
+        // Reload from server when screen comes into focus
+        skipRef.current = 0;
+        initialLoadRef.current = true;
+        loadTransactions(userPhone, true);
       }
     });
     return unsubscribe;
   }, [navigation, userPhone]);
 
-  // Scroll to bottom when groupedTransactions change (after loading or adding new transaction)
+  // Scroll to bottom when groupedTransactions change (after initial load)
   useEffect(() => {
-    if (groupedTransactions.length > 0 && !loading) {
+    if (groupedTransactions.length > 0 && !loading && initialLoadRef.current) {
+      initialLoadRef.current = false;
+      setTimeout(() => {
       scrollToBottom();
+      }, 300);
     }
   }, [groupedTransactions.length, loading]);
 
@@ -133,20 +153,150 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
     }
   };
 
-  const loadTransactions = async () => {
+  const loadTransactions = async (userPhoneValue: string, reset: boolean = false) => {
+    if (reset) {
+      setLoading(true);
+      skipRef.current = 0;
+      setHasMore(true);
+    }
+
     try {
-      const data = await getTransactionsBetween(contactPhone);
-      setTransactions(data);
-      const grouped = groupTransactionsByDate(data);
-      setGroupedTransactions(grouped);
-      calculateBalance(data);
+      // FIRST: Load from local storage immediately for instant display
+      const localTransactions = await getStoredTransactions(userPhoneValue, contactPhone);
       
-      // Scroll to bottom after loading transactions
-      setTimeout(() => {
-        scrollToBottom();
-      }, 200);
+      // Show local data immediately if available (preserves data on first load and when offline)
+      if (localTransactions.length > 0) {
+        setTransactions(localTransactions);
+        const grouped = groupTransactionsByDate(localTransactions);
+        setGroupedTransactions(grouped);
+        calculateBalance(localTransactions);
+        // Set loading to false early so user sees data immediately
+        if (reset) {
+          setLoading(false);
+        }
+      }
+      
+      // Check if online
+      const online = await isOnline();
+      setIsOffline(!online);
+
+      let currentTransactions: ITransaction[] = localTransactions;
+
+      if (online) {
+        try {
+          // Fetch from server with pagination
+          const limit = 20;
+          const skip = reset ? 0 : skipRef.current;
+          
+          const response = await getTransactionsBetween(contactPhone, limit, skip, 'asc');
+          
+          if (reset) {
+            // Replace all transactions with server data
+            currentTransactions = response.transactions;
+            await storeTransactions(userPhoneValue, contactPhone, currentTransactions, {
+              lastSync: Date.now(),
+              totalCount: response.pagination.total,
+              hasMore: response.pagination.hasMore
+            });
+          } else {
+            // Append older transactions (for pagination)
+            const merged = [...response.transactions, ...transactions];
+            // Remove duplicates
+            currentTransactions = merged.filter((tx, index, self) =>
+              index === self.findIndex(t => t._id === tx._id)
+            );
+            await storeTransactions(userPhoneValue, contactPhone, currentTransactions);
+          }
+          
+          setHasMore(response.pagination.hasMore);
+          skipRef.current = skip + limit;
+          
+          // Update state with server data (this will update the UI with latest data)
+          setTransactions(currentTransactions);
+          const grouped = groupTransactionsByDate(currentTransactions);
+          setGroupedTransactions(grouped);
+          calculateBalance(currentTransactions);
+        } catch (error: any) {
+          console.error('Error fetching transactions:', error);
+          // If network error, keep using local data that was already displayed
+          if (!error.response || error.isNetworkError || error.code === 'ERR_NETWORK') {
+            setIsOffline(true);
+            // If we have local data, it's already displayed, so do nothing
+            // If no local data, ensure empty state is shown
+            if (localTransactions.length === 0) {
+              setTransactions([]);
+              setGroupedTransactions([]);
+              calculateBalance([]);
+            }
+          } else {
+            // For other errors, still keep local data visible
+            setIsOffline(true);
+            if (localTransactions.length === 0) {
+              setTransactions([]);
+              setGroupedTransactions([]);
+              calculateBalance([]);
+            }
+            // Don't throw - keep local data visible
+          }
+        }
+      } else {
+        // Offline - use local data (already displayed above)
+        setIsOffline(true);
+        // If no local data, show empty state
+        if (localTransactions.length === 0) {
+          setTransactions([]);
+          setGroupedTransactions([]);
+          calculateBalance([]);
+        }
+      }
+    } catch (error) {
+      console.error('Error loading transactions:', error);
+      // Fallback to local data
+      if (userPhoneValue) {
+        const localTransactions = await getStoredTransactions(userPhoneValue, contactPhone);
+        setTransactions(localTransactions);
+        const grouped = groupTransactionsByDate(localTransactions);
+        setGroupedTransactions(grouped);
+        calculateBalance(localTransactions);
+      }
     } finally {
       setLoading(false);
+      setLoadingMore(false);
+    }
+  };
+
+  const loadMoreTransactions = async () => {
+    if (!hasMore || loadingMore || !userPhone || isOffline) {
+      return;
+    }
+
+    setLoadingMore(true);
+    try {
+      const limit = 20;
+      const skip = skipRef.current;
+      
+      const response = await getTransactionsBetween(contactPhone, limit, skip, 'asc');
+      
+      // Prepend older transactions (they come in ascending order, oldest first)
+      const merged = [...transactions, ...response.transactions];
+      // Remove duplicates
+      const unique = merged.filter((tx, index, self) =>
+        index === self.findIndex(t => t._id === tx._id)
+      );
+      
+      setTransactions(unique);
+      await storeTransactions(userPhone, contactPhone, unique);
+      
+      setHasMore(response.pagination.hasMore);
+      skipRef.current = skip + limit;
+      
+      // Update grouped transactions
+      const grouped = groupTransactionsByDate(unique);
+      setGroupedTransactions(grouped);
+    } catch (error) {
+      console.error('Error loading more transactions:', error);
+    } finally {
+      setLoadingMore(false);
     }
   };
 
@@ -380,11 +530,38 @@ const ChatScreen: FC<ChatScreenProps> = ({ route, navigation }) => {
         contentContainerStyle={styles.transactionListContent}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="none"
+        onScroll={({ nativeEvent }) => {
+          // Load more when scrolling near the top (older transactions)
+          const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
+          const scrollPosition = contentOffset.y;
+          // If scrolled to within 200px of top and has more to load
+          if (scrollPosition < 200 && hasMore && !loadingMore && !isOffline) {
+            loadMoreTransactions();
+          }
+        }}
+        scrollEventThrottle={400}
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
             <Text style={styles.emptyText}>No transactions yet</Text>
           </View>
         }
+        ListHeaderComponent={
+          loadingMore ? (
+            <View style={styles.loadMoreContainer}>
+              <ActivityIndicator size="small" color={Colors.loadingIndicator} />
+              <Text style={styles.loadMoreText}>Loading older transactions...</Text>
+            </View>
+          ) : hasMore && !isOffline ? (
+            <TouchableOpacity
+              style={styles.loadMoreButton}
+              onPress={loadMoreTransactions}
+              disabled={loadingMore}
+            >
+              <Text style={styles.loadMoreButtonText}>Load Older Transactions</Text>
+            </TouchableOpacity>
+          ) : null
+        }
+        inverted={false}
       />
 
       <View style={styles.buttonContainer}>
@@ -580,6 +757,42 @@ const styles = StyleSheet.create({
   emptyText: {
     fontSize: FontSizes.lg,
     color: Colors.textMuted,
+    fontWeight: FontWeights.medium
+  },
+  offlineBanner: {
+    backgroundColor: Colors.info,
+    padding: Spacing.sm,
+    alignItems: 'center'
+  },
+  offlineText: {
+    color: Colors.white,
+    fontSize: FontSizes.sm,
+    fontWeight: FontWeights.medium
+  },
+  loadMoreContainer: {
+    padding: Spacing.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: Spacing.sm
+  },
+  loadMoreText: {
+    fontSize: FontSizes.sm,
+    color: Colors.textMuted,
+    marginLeft: Spacing.sm
+  },
+  loadMoreButton: {
+    padding: Spacing.md,
+    alignItems: 'center',
+    backgroundColor: Colors.surface,
+    marginHorizontal: Spacing.md,
+    marginTop: Spacing.md,
+    borderRadius: BorderRadius.md,
+    ...Shadows.sm
+  },
+  loadMoreButtonText: {
+    fontSize: FontSizes.md,
+    color: Colors.primary,
     fontWeight: FontWeights.medium
   },
   buttonContainer: {

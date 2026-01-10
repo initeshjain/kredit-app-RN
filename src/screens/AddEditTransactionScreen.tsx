@@ -13,11 +13,17 @@ import {
   Modal
 } from 'react-native';
 import { Calendar } from 'react-native-calendars';
-import { createTransaction, updateTransaction } from '../services/api';
+import { createTransaction, updateTransaction, updateSmsStatus, getBalance } from '../services/api';
 import { ITransaction } from '../types';
 import { AddEditTransactionScreenNavigationProp, AddEditTransactionScreenRouteProp } from '../types/navigation';
 import { useCurrency } from '../contexts/CurrencyContext';
 import { Colors, Spacing, BorderRadius, FontSizes, FontWeights, Shadows } from '../constants/theme';
+import { sendTransactionSMS } from '../services/sms';
+import { getUserPhone } from '../utils/storage';
+import { formatNumber } from '../utils/numberFormatter';
+import { addPendingTransaction, isOnline } from '../services/offlineSync';
+import { addTransactionToStorage, updateTransactionInStorage } from '../services/localStorage';
+import { getProfile } from '../services/auth';
 
 interface AddEditTransactionScreenProps {
   navigation: AddEditTransactionScreenNavigationProp;
@@ -101,20 +107,201 @@ const AddEditTransactionScreen: FC<AddEditTransactionScreenProps> = ({ navigatio
 
     setLoading(true);
     try {
+      const online = await isOnline();
+      let savedTransaction: ITransaction | null = null;
+      
       if (isEdit && transaction) {
-        await updateTransaction(transaction._id, {
-          amount: amountNum,
-          transactionDate: selectedDate,
-          note: note.trim()
-        });
+        try {
+          savedTransaction = await updateTransaction(transaction._id, {
+            amount: amountNum,
+            transactionDate: selectedDate,
+            note: note.trim()
+          });
+          
+          // Update local storage
+          const userPhone = await getUserPhone();
+          if (userPhone && savedTransaction) {
+            await updateTransactionInStorage(userPhone, contactPhone, transaction._id, savedTransaction);
+          }
+        } catch (error: any) {
+          // If offline or network error, queue the update
+          if (!error.response || error.code === 'NETWORK_ERROR' || error.code === 'ERR_NETWORK' || error.isNetworkError || error.message?.includes('Network')) {
+            const pendingId = `update_${transaction._id}_${Date.now()}`;
+            await addPendingTransaction({
+              id: pendingId,
+              type: 'update',
+              data: {
+                transactionId: transaction._id,
+                updateData: {
+                  amount: amountNum,
+                  transactionDate: selectedDate,
+                  note: note.trim()
+                }
+              },
+              timestamp: Date.now(),
+              retries: 0
+            });
+            Alert.alert(
+              'Transaction Queued',
+              'You are offline. The transaction will be synced when you are back online.',
+              [{ text: 'OK' }]
+            );
+            navigation.goBack();
+            return;
+          }
+          throw error;
+        }
       } else {
-        await createTransaction(
-          contactPhone,
-          amountNum,
-          selectedDate, // Transaction date with current time (or preserved time if editing same date)
-          note.trim(),
-          isReceive
-        );
+        try {
+          savedTransaction = await createTransaction(
+            contactPhone,
+            amountNum,
+            selectedDate, // Transaction date with current time (or preserved time if editing same date)
+            note.trim(),
+            isReceive
+          );
+          
+          // Add to local storage
+          const userPhone = await getUserPhone();
+          if (userPhone && savedTransaction) {
+            await addTransactionToStorage(userPhone, contactPhone, savedTransaction);
+          }
+          
+          // Send SMS after creating transaction (only for new transactions, not edits)
+          try {
+            const userPhone = await getUserPhone();
+            if (userPhone) {
+              // Get user profile for name and phone
+              let userName = '';
+              let userPhoneForSMS = userPhone;
+              
+              try {
+                const userProfile = await getProfile();
+                if (userProfile.name) {
+                  userName = userProfile.name;
+                }
+                if (userProfile.phone) {
+                  userPhoneForSMS = userProfile.phone;
+                }
+              } catch (profileError) {
+                console.error('Error getting user profile for SMS:', profileError);
+                // Continue with default values if profile fetch fails
+              }
+              
+              // Get current balance after transaction
+              let currentBalance = 0;
+              try {
+                currentBalance = await getBalance(contactPhone);
+              } catch (balanceError) {
+                console.error('Error getting balance for SMS:', balanceError);
+                // Continue without balance if fetch fails
+              }
+              
+              // Create SMS message
+              // When isReceive = false: User sent money to contact
+              // Message to contact: "You have received Rs/$XX from [User Name - User Phone]"
+              // When isReceive = true: Contact sent money to user (user received)
+              // Message to contact: "You have sent Rs/$XX to [User Name - User Phone]"
+              
+              const amountFormatted = `${currencySymbol}${formatNumber(amountNum, 0, currency)}`;
+              const senderInfo = `${userName} - ${userPhoneForSMS}`;
+              
+              let message: string;
+              if (isReceive) {
+                // Contact sent money to user, so tell contact: "You have sent Rs/$XX to [User Name - User Phone]"
+                message = `You have sent ${amountFormatted} to ${senderInfo}`;
+              } else {
+                // User sent money to contact, so tell contact: "You have received Rs/$XX from [User Name - User Phone]"
+                message = `You have received ${amountFormatted} from ${senderInfo}`;
+              }
+              
+              // Add balance information
+              // Balance calculation: if user1 sent, balance += amount; if user2 sent, balance -= amount
+              // So balance > 0 means user1 sent more (user1 owes user2, user2 is owed)
+              // balance < 0 means user2 sent more (user2 owes user1, user1 is owed)
+              // From contact's (user2) perspective in SMS:
+              // If balance > 0: Contact is owed money ("They owe you Rs/$XX")
+              // If balance < 0: Contact owes money ("You owe Rs/$XX")
+              if (currentBalance > 0) {
+                const balanceFormatted = `${currencySymbol}${formatNumber(currentBalance, 0, currency)}`;
+                message += `. They owe you ${balanceFormatted}`;
+              } else if (currentBalance < 0) {
+                const balanceFormatted = `${currencySymbol}${formatNumber(Math.abs(currentBalance), 0, currency)}`;
+                message += `. You owe ${balanceFormatted}`;
+              } else {
+                message += `. All settled`;
+              }
+              
+              // Add note if present
+              if (note.trim()) {
+                message += `. Note: ${note.trim()}`;
+              }
+              
+              // Send SMS
+              const smsSent = await sendTransactionSMS(contactPhone, message);
+              
+              // Update SMS status on server
+              if (smsSent && savedTransaction) {
+                try {
+                  await updateSmsStatus(savedTransaction._id, {
+                    sent: true,
+                    sentAt: new Date()
+                  });
+                } catch (smsStatusError) {
+                  console.error('Error updating SMS status:', smsStatusError);
+                }
+              } else if (savedTransaction) {
+                try {
+                  await updateSmsStatus(savedTransaction._id, {
+                    sent: false,
+                    error: 'Failed to send SMS'
+                  });
+                } catch (smsStatusError) {
+                  console.error('Error updating SMS status:', smsStatusError);
+                }
+              }
+            }
+          } catch (smsError) {
+            console.error('Error sending SMS:', smsError);
+            // Update SMS status as failed, but don't block the transaction
+            if (savedTransaction) {
+              try {
+                await updateSmsStatus(savedTransaction._id, {
+                  sent: false,
+                  error: smsError instanceof Error ? smsError.message : 'Unknown error'
+                });
+              } catch (updateError) {
+                console.error('Error updating SMS status:', updateError);
+              }
+            }
+          }
+        } catch (error: any) {
+          // If offline or network error, queue the transaction
+          if (!error.response || error.code === 'NETWORK_ERROR' || error.code === 'ERR_NETWORK' || error.isNetworkError || error.message?.includes('Network')) {
+            const pendingId = `create_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+            await addPendingTransaction({
+              id: pendingId,
+              type: 'create',
+              data: {
+                receiver: contactPhone,
+                amount: amountNum,
+                transactionDate: selectedDate,
+                note: note.trim(),
+                isReceive: isReceive || false
+              },
+              timestamp: Date.now(),
+              retries: 0
+            });
+            Alert.alert(
+              'Transaction Queued',
+              'You are offline. The transaction will be synced when you are back online.',
+              [{ text: 'OK' }]
+            );
+            navigation.goBack();
+            return;
+          }
+          throw error;
+        }
       }
       navigation.goBack();
     } catch (error: any) {

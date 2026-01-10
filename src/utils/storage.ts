@@ -1,6 +1,4 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { ENDPOINTS } from '../config';
-import { apiClient } from '../services/api';
 
 const USER_PHONE_KEY = '@kredit_user_phone';
 const ACCESS_TOKEN_KEY = '@kredit_access_token';
@@ -51,28 +49,10 @@ export const clearTokens = async (): Promise<void> => {
 };
 
 export const isAuthenticated = async (): Promise<boolean> => {
+  // Check if token exists locally - work offline
+  // Don't make network calls on app startup to avoid logging out users when offline
   const token = await getAccessToken();
-  if (!token) {
-    return false;
-  }
-  
-  // Verify user exists in database by calling backend
-  // Use apiClient instead of plain axios so token refresh interceptor handles expired tokens
-  try {
-    const response = await apiClient.get(ENDPOINTS.VERIFY_USER, {
-      timeout: 5000 // 5 second timeout
-    });
-    
-    return response.data?.valid === true;
-  } catch (error: any) {
-    // If verification fails after refresh attempt (401, 404, etc.), 
-    // user doesn't exist or refresh token is also invalid
-    console.error('User verification failed:', error.response?.status, error.message);
-    // Clear invalid tokens
-    await clearTokens();
-    await clearUserPhone();
-    return false;
-  }
+  return token !== null && token.length > 0;
 };
 
 // User phone management (kept for backward compatibility)

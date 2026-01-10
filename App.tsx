@@ -17,6 +17,7 @@ import EditProfileScreen from './src/screens/EditProfileScreen';
 import { isAuthenticated, getBiometricEnabled } from './src/utils/storage';
 import { RootStackParamList } from './src/types/navigation';
 import { CurrencyProvider } from './src/contexts/CurrencyContext';
+import { startOfflineSync, stopOfflineSync } from './src/services/offlineSync';
 
 const Stack = createStackNavigator<RootStackParamList>();
 
@@ -32,6 +33,9 @@ const App: React.FC = () => {
   useEffect(() => {
     checkAuth();
     
+    // Start offline sync service
+    startOfflineSync();
+    
     mobileAds()
       .initialize()
       .then(adapterStatuses => {
@@ -45,6 +49,7 @@ const App: React.FC = () => {
     
     return () => {
       subscription.remove();
+      stopOfflineSync();
     };
   }, []);
 

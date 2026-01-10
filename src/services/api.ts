@@ -56,24 +56,52 @@ apiClient.interceptors.response.use(
           originalRequest.headers.Authorization = `Bearer ${accessToken}`;
           return apiClient(originalRequest);
         }
-      } catch (refreshError) {
-        // Refresh failed, clear tokens and redirect to login
-        const { clearAll } = require('../utils/storage');
-        await clearAll();
+      } catch (refreshError: any) {
+        // Refresh failed - only clear tokens if it's an auth error (401/403), not a network error
+        // Don't clear tokens on network errors to allow offline usage
+        if (refreshError?.response?.status === 401 || refreshError?.response?.status === 403) {
+          const { clearAll } = require('../utils/storage');
+          await clearAll();
+        }
         return Promise.reject(refreshError);
       }
+    }
+
+    // Mark network errors for offline handling
+    if (!error.response && (error.code === 'ERR_NETWORK' || error.message?.includes('Network'))) {
+      (error as any).isNetworkError = true;
     }
 
     return Promise.reject(error);
   }
 );
 
+export interface ITransactionsResponse {
+  transactions: ITransaction[];
+  pagination: {
+    total: number;
+    limit: number;
+    skip: number;
+    hasMore: boolean;
+  };
+}
+
 export const getTransactionsBetween = async (
-  user2: string
-): Promise<ITransaction[]> => {
+  user2: string,
+  limit: number = 20,
+  skip: number = 0,
+  sort: 'asc' | 'desc' = 'asc'
+): Promise<ITransactionsResponse> => {
   try {
-    const response: AxiosResponse<ITransaction[]> = await apiClient.get(
-      ENDPOINTS.BETWEEN(user2)
+    const response: AxiosResponse<ITransactionsResponse> = await apiClient.get(
+      ENDPOINTS.BETWEEN(user2),
+      {
+        params: {
+          limit,
+          skip,
+          sort
+        }
+      }
     );
     return response.data;
   } catch (error) {

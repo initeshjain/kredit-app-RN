@@ -11,17 +11,6 @@ const __dirname = dirname(__filename);
  *
  * @type {import('@react-native/metro-config').MetroConfig}
  */
-const config = {
-  transformer: {
-    minifierConfig: {
-      keep_classnames: false,
-      keep_fnames: false,
-      mangle: {
-        keep_classnames: false,
-        keep_fnames: false,
-      },
-    },
-  },
-};
+const config = {};
 
 export default mergeConfig(getDefaultConfig(__dirname), config);

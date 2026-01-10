@@ -22,6 +22,8 @@ import EyeIcon from '../components/EyeIcon';
 import AdBanner from '../components/AdBanner';
 import ScribbleArrow from '../components/ScribbleArrow';
 import { Colors, Spacing, BorderRadius, FontSizes, FontWeights, Shadows } from '../constants/theme';
+import { getStoredDashboard, storeDashboard } from '../services/localStorage';
+import { isOnline } from '../services/offlineSync';
 
 interface DashboardScreenProps {
   navigation: DashboardScreenNavigationProp;
@@ -45,6 +47,7 @@ const DashboardScreen: FC<DashboardScreenProps> = ({ navigation }) => {
   const [showScribbleArrow, setShowScribbleArrow] = useState<boolean>(false);
   const [adVisible, setAdVisible] = useState<boolean>(false);
   const [adShownThisSession, setAdShownThisSession] = useState<boolean>(false);
+  const [isOffline, setIsOffline] = useState<boolean>(false);
 
   useEffect(() => {
     loadDeviceContacts();
@@ -130,28 +133,111 @@ const DashboardScreen: FC<DashboardScreenProps> = ({ navigation }) => {
 
   const loadDashboard = async (): Promise<void> => {
     try {
-      const data = await getDashboard();
-      const sortedContacts = [...data.contacts].sort((a, b) => {
-        const dateA = new Date(a.lastTransactionDate).getTime();
-        const dateB = new Date(b.lastTransactionDate).getTime();
-        return dateB - dateA;
-      });
-      setContacts(sortedContacts);
-      setFilteredContacts(sortedContacts);
-      setStats(data.stats);
+      // FIRST: Load from local storage immediately for instant display
+      const localDashboard = await getStoredDashboard();
       
-      const hasTransactions = data.contacts.length > 0 && data.contacts.some(c => c.transactionCount > 0);
-      setShowAd(hasTransactions);
+      // Show local data immediately if available
+      if (localDashboard) {
+        const sortedContacts = [...localDashboard.contacts].sort((a, b) => {
+          const dateA = new Date(a.lastTransactionDate).getTime();
+          const dateB = new Date(b.lastTransactionDate).getTime();
+          return dateB - dateA;
+        });
+        setContacts(sortedContacts);
+        setFilteredContacts(sortedContacts);
+        setStats(localDashboard.stats);
+        
+        const hasTransactions = localDashboard.contacts.length > 0 && localDashboard.contacts.some(c => c.transactionCount > 0);
+        setShowAd(hasTransactions);
+        
+        const hasNoTransactions = localDashboard.contacts.length === 0 || !localDashboard.contacts.some(c => c.transactionCount > 0);
+        setShowScribbleArrow(hasNoTransactions);
+        
+        // Set loading to false early so user sees data immediately
+        setLoading(false);
+      }
       
-      const hasNoTransactions = data.contacts.length === 0 || !data.contacts.some(c => c.transactionCount > 0);
-      setShowScribbleArrow(hasNoTransactions);
+      // Check if online
+      const online = await isOnline();
+      setIsOffline(!online);
       
-      if (hasTransactions && !loading && !adShownThisSession) {
-        setAdVisible(true);
-        setAdShownThisSession(true);
+      if (online) {
+        try {
+          // Fetch from server
+          const data = await getDashboard();
+          
+          // Store in local storage
+          await storeDashboard(data, { lastSync: Date.now() });
+          
+          // Update with server data
+          const sortedContacts = [...data.contacts].sort((a, b) => {
+            const dateA = new Date(a.lastTransactionDate).getTime();
+            const dateB = new Date(b.lastTransactionDate).getTime();
+            return dateB - dateA;
+          });
+          setContacts(sortedContacts);
+          setFilteredContacts(sortedContacts);
+          setStats(data.stats);
+          
+          const hasTransactions = data.contacts.length > 0 && data.contacts.some(c => c.transactionCount > 0);
+          setShowAd(hasTransactions);
+          
+          const hasNoTransactions = data.contacts.length === 0 || !data.contacts.some(c => c.transactionCount > 0);
+          setShowScribbleArrow(hasNoTransactions);
+          
+          if (hasTransactions && !loading && !adShownThisSession) {
+            setAdVisible(true);
+            setAdShownThisSession(true);
+          }
+        } catch (error: any) {
+          console.error('Failed to load dashboard:', error);
+          // If network error, keep using local data
+          if (!error.response || error.isNetworkError || error.code === 'ERR_NETWORK') {
+            setIsOffline(true);
+            // Local data already displayed above, so do nothing
+          } else {
+            // For other errors, still keep local data visible
+            setIsOffline(true);
+            if (!localDashboard) {
+              // No local data, show empty state
+              setContacts([]);
+              setFilteredContacts([]);
+              setStats({
+                totalToGive: 0,
+                totalToReceive: 0,
+                finalAmount: 0
+              });
+            }
+          }
+        }
+      } else {
+        // Offline - use local data (already displayed above)
+        setIsOffline(true);
+        if (!localDashboard) {
+          // No local data, show empty state
+          setContacts([]);
+          setFilteredContacts([]);
+          setStats({
+            totalToGive: 0,
+            totalToReceive: 0,
+            finalAmount: 0
+          });
+        }
       }
     } catch (error) {
       console.error('Failed to load dashboard:', error);
+      // Fallback to local data
+      const localDashboard = await getStoredDashboard();
+      if (localDashboard) {
+        const sortedContacts = [...localDashboard.contacts].sort((a, b) => {
+          const dateA = new Date(a.lastTransactionDate).getTime();
+          const dateB = new Date(b.lastTransactionDate).getTime();
+          return dateB - dateA;
+        });
+        setContacts(sortedContacts);
+        setFilteredContacts(sortedContacts);
+        setStats(localDashboard.stats);
+      }
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -532,6 +618,16 @@ const styles = StyleSheet.create({
     color: Colors.white,
     fontWeight: '300',
     lineHeight: 32
+  },
+  offlineBanner: {
+    backgroundColor: Colors.info,
+    padding: Spacing.sm,
+    alignItems: 'center'
+  },
+  offlineText: {
+    color: Colors.white,
+    fontSize: FontSizes.sm,
+    fontWeight: FontWeights.medium
   }
 });
 
